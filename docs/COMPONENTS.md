@@ -112,6 +112,7 @@ has on macOS. `onPixelGrid (g, component, area)`: whether a picture for `area` c
 | `copyUiState()` | Any thread: what `uiState` holds, or will in a moment. For an override of `setStateInformation`. |
 | `SessionListener` | For a sound that needs more of the state than its parameters: `sessionArrived (state)` on the thread that restores, before `apvts.state` has it. Register with `addSessionListener`. `ModMatrix` does so by itself. |
 | `copyStateOf (apvts)`, `replaceStateOf (apvts, tree)` | Message thread: `apvts.copyState()` / `replaceState()` in the right order with a session that is still on its way. Presets and A/B use them. `replaceStateOf (apvts, tree, keep)` leaves the parameters in `keep` as they are; false when another state is there by the end of it, or this one goes in a moment later. `setPropertiesOf (apvts, properties, arrived)` gives a state that was just copied its new name, also when it still waits. |
+| `changeQuietly (apvts, change)` | Message thread, for what a plug-in writes into its state by itself (ST Split: the settings of the plug-ins inside it): the host isn't told of it. Of every other change that is in no parameter it is, by the shell. |
 | `undoLastStep()`, `redoLastStep()`, `jumpInHistory (n)` | Message thread. A session on its way goes in first, and ends the history. |
 | `isSessionWaiting()`, `isTakingSession()` | For a tree's listener that gives the sound more than parameters: a newer session waits, and the sound has that one's already; or what it hears of is a session of the host's being put in, not an edit. |
 

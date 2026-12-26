@@ -3,9 +3,10 @@
 //
 //   StVst3HostTests [--snapshots <dir>] [--allow-covered] <plug-in.vst3> [<plug-in.vst3> ...]
 //
-// Per plug-in: description, layouts, sample rates, odd block sizes, finite / bounded audio, latency, state round trip,
-// editor open / resize / close / reopen (and a picture of its window). Together: every instance is visible to the others
-// through the shared registry (the multiview), pins are shared, and everything unloads cleanly.
+// Per plug-in: description, layouts, sample rates, odd block sizes, finite / bounded audio, latency, state round trip, editor
+// open / resize / close / reopen (and a picture of its window), and that none of this has the host ask to save the project.
+// Together: every instance is visible to the others through the shared registry (the multiview), pins are shared, and
+// everything unloads cleanly.
 #include <st_shell/st_shell.h>
 
 #include <iostream>
@@ -28,6 +29,17 @@ void check (bool ok, const juce::String& what)
 }
 
 void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+
+/** Counts how often a plug-in says that there is something to save besides its values. */
+struct Unsaved : juce::AudioProcessorListener
+{
+    explicit Unsaved (juce::AudioProcessor& p) : proc (p) { proc.addListener (this); }
+    ~Unsaved() override { proc.removeListener (this); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override { times += d.nonParameterStateChanged; }
+    juce::AudioProcessor& proc;
+    std::atomic<int> times { 0 };
+};
 
 struct Result { bool finite = true; float peak = 0.0f; };
 
@@ -244,6 +256,7 @@ void testOne (juce::AudioPluginFormat& format, Plugin& pl, const juce::File& sna
         auto copy = load (format, pl.desc);
         if (copy != nullptr)
         {
+            const Unsaved unsaved (*copy);
             copy->setRateAndBufferSizeDetails (48000.0, 512);
             copy->prepareToPlay (48000.0, 512);
             copy->setStateInformation (state.getData(), (int) state.getSize());
@@ -261,13 +274,19 @@ void testOne (juce::AudioPluginFormat& format, Plugin& pl, const juce::File& sna
                 }
             check (a.size() == b.size() && wrong == 0, "state round trip (" + juce::String (a.size()) + " parameters, "
                                                        + juce::String ((int) state.getSize()) + " bytes)");
+            // (a plug-in may follow up a moment later: ST Split asks those inside it once a second)
+            pump (1300);
+            copy->getStateInformation (state);
+            pump (300);
+            check (unsaved.times == 0, "restored and saved, it has nothing new to save (" + juce::String (unsaved.times.load()) + ")");
             copy->releaseResources();
         }
         for (auto* prm : p.getParameters()) prm->setValueNotifyingHost (prm->getDefaultValue());
-        pump (50);
+        pump (300);
     }
 
     // ---- Editor in a real window, while audio runs.
+    const auto unsaved = std::make_unique<Unsaved> (p);
     for (int pass = 0; pass < 2; ++pass)
     {
         std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditorAndMakeActive());
@@ -342,6 +361,8 @@ void testOne (juce::AudioPluginFormat& format, Plugin& pl, const juce::File& sna
         ed.reset();
         pump (50);
     }
+    pump (300);
+    check (unsaved->times == 0, "looking at its window is nothing to save (" + juce::String (unsaved->times.load()) + ")");
 }
 
 void testTogether (juce::AudioPluginFormat& format, std::vector<Plugin>& plugins)

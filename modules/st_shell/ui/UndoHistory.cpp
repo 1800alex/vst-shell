@@ -113,13 +113,16 @@ void UndoHistoryList::mouseDown (const juce::MouseEvent& e)
     const int i = rowAt (e.getPosition());
     if (i < 0) { if (! getPanel().contains (e.getPosition())) close(); return; }
     const int steps = rows[(size_t) i].steps;
-    if (onJump) onJump (steps);
+    // (a host that lets messages through while it hears of the values may have closed this list by then)
+    const juce::Component::SafePointer<UndoHistoryList> safe (this);
+    if (const auto jump = onJump) jump (steps);
     else
     {
-        for (int k = 0; k < -steps; ++k) undo.undo();
-        for (int k = 0; k < steps; ++k) undo.redo();
+        auto& um = undo;
+        for (int k = 0; k < -steps; ++k) um.undo();
+        for (int k = 0; k < steps; ++k) um.redo();
     }
-    refresh();
+    if (safe != nullptr) refresh();
 }
 
 void UndoHistoryList::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)

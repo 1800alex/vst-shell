@@ -84,6 +84,12 @@ compiled, so **register new files in the aggregator** or they won't build. On Ap
     than ten in one turn; the rest goes on with a message.
   - What JUCE holds itself stays: one lock per parameter, while a host is told of that one.
 - Go through the undo history with `undoLastStep()`, `redoLastStep()` and `jumpInHistory()`, not with the `UndoManager` directly.
+- **A host only asks to save the project if it hears of a change.** Of the values it does by itself; of everything else in
+  `apvts.state` (a route, a chain, a preset, the name it was saved under, A/B, undo of any of these) the shell tells it: one notice, a
+  tenth of a second after the last change, and only if the state differs from what the host knows. So a plug-in calls no
+  `updateHostDisplay()` for its state. Not told: what a restore of the host's brings, what `stateRestored()` changes, `uiState`.
+  - What a plug-in writes into the state by itself, at a time of its own (ST Split: the settings of the plug-ins inside it), goes
+    through `ProcessorBase::changeQuietly (apvts, change)`. Else a project counts as changed right after it was opened, or saved.
 - Values reach the state, and with it the undo history, a moment after the parameters. `undoManager.takeValues()` (or
   `apvts.copyState()`) writes them now, on the message thread; the controls do it at both ends of a gesture.
 

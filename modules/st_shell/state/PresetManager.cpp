@@ -302,7 +302,8 @@ bool PresetManager::isModified() const
     return false;
 }
 
-void PresetManager::sessionRestored()
+/** The index of the preset that the state came from. */
+void PresetManager::findCurrent()
 {
     currentIndex = (int) apvts.state.getProperty (presetIndexId, -1);
     const auto name = getCurrentName();
@@ -314,23 +315,47 @@ void PresetManager::sessionRestored()
         for (size_t i = 0; i < presets.size(); ++i)
             if (presets[i].name == name) { currentIndex = (int) i; break; }
     }
+}
 
+void PresetManager::sessionRestored()
+{
+    findCurrent();
     takeSnapshot();
     sendChangeMessage();
 }
 
+void PresetManager::slotRestored (const std::vector<float>& unmodified)
+{
+    findCurrent();
+    snapshot = unmodified;
+    sendChangeMessage();
+}
+
 //==============================================================================
+static PresetManager* presetsOf (juce::AudioProcessorValueTreeState& s)
+{
+    auto* p = dynamic_cast<ProcessorBase*> (&s.processor);
+    return p != nullptr ? &p->presets : nullptr;
+}
+
+ABCompare::Slot ABCompare::current() const
+{
+    const auto state = ProcessorBase::copyStateOf (apvts);
+    const auto* presets = presetsOf (apvts);
+    return { state, presets != nullptr ? presets->getUnmodified() : std::vector<float>() };
+}
+
 void ABCompare::select (int slot)
 {
     slot = juce::jlimit (0, 1, slot);
     if (slot == active) return;
 
-    slots[(size_t) active] = ProcessorBase::copyStateOf (apvts);
+    slots[(size_t) active] = current();
 
-    if (slots[(size_t) slot].isValid())
-        ProcessorBase::replaceStateOf (apvts, slots[(size_t) slot], keepParameters);
-    else
-        slots[(size_t) slot] = ProcessorBase::copyStateOf (apvts);
+    if (const auto next = slots[(size_t) slot]; ! next.state.isValid())
+        slots[(size_t) slot] = slots[(size_t) active];
+    else if (ProcessorBase::replaceStateOf (apvts, next.state, keepParameters))
+        if (auto* presets = presetsOf (apvts)) presets->slotRestored (next.unmodified);
 
     active = slot;
     sendChangeMessage();
@@ -338,7 +363,7 @@ void ABCompare::select (int slot)
 
 void ABCompare::copyActiveToOther()
 {
-    slots[(size_t) (1 - active)] = ProcessorBase::copyStateOf (apvts);
+    slots[(size_t) (1 - active)] = current();
     sendChangeMessage();
 }
 

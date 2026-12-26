@@ -115,6 +115,10 @@ public:
     static void setPropertiesOf (juce::AudioProcessorValueTreeState&, const juce::NamedValueSet&, uint32_t arrived);
     /** How many sessions have come so far. */
     static uint32_t getArrivals (juce::AudioProcessorValueTreeState&);
+    /** Message thread: for what a plug-in writes into its state by itself, such as the settings of a plug-in inside it. Of every other
+        change in there that is in no parameter (an edit, undo, a preset, its name, A/B) the shell tells the host, once it has come to
+        rest, so that it asks to save the project. Not of what a session of the host's brings, nor of what stateRestored() does. */
+    static void changeQuietly (juce::AudioProcessorValueTreeState&, const std::function<void()>& change);
 
     //==============================================================================
     // Undo and redo, message thread. A session on its way goes in first, and ends the history.
@@ -177,11 +181,19 @@ private:
     void giveToSound (const juce::ValueTree& state);
     void tellRestored();
     void keepCurrentValues (juce::ValueTree state) const;
+    void dropRounding();
+    bool isNews() const;
+    void tellNews();
+    void tellHost();
+    void changeQuietly (const std::function<void()>& change);
     juce::ValueTree copyLiveState();
     std::unique_ptr<juce::XmlElement> stateOnItsWay() const;
 
+    class Notice;
+    std::unique_ptr<Notice> notice;              // to the host: a moment after the last change that is in no parameter
+    juce::ValueTree known;                       // what the host knows of the state, without the values. Message thread
     class SavedParts;
-    std::unique_ptr<SavedParts> savedParts;      // (after the trees it listens to)
+    std::unique_ptr<SavedParts> savedParts;      // (after the trees it listens to, and after what it calls)
 
     /** A session on its way from the host into the trees, or a preset that has to wait for its turn. */
     struct Session
@@ -191,6 +203,7 @@ private:
         bool given = false;                      // the sound has it
         bool windowGiven = false;                // and what takeFromSession() is for
         bool fromHost = false;                   // it restored this state: no edit of the user's
+        bool edited = false;                     // but this is one: it has got another name since
     };
     juce::CriticalSection sessionLock;           // for these; held for a moment only, never while anyone is called
     std::shared_ptr<Session> waiting, taken;     // the last one that came, until the trees have it; the one they are being given right now

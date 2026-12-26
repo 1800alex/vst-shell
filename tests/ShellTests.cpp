@@ -1,6 +1,6 @@
 // ST Shell tests of what every plug-in shares around its sound: saving, undo, factory presets, the header, prompts, typed values
 // and eased values. Console app; exit code = number of failed checks.
-//   StShellTests [--only part,part] [--seconds n] [--shots folder]      parts: header save arrival restore wait older learned undo prompt typed presets eased multiview
+//   StShellTests [--only part,part] [--seconds n] [--shots folder]      parts: header save arrival restore wait older learned told undo prompt typed presets eased multiview
 //   (seconds: how long the restore, the wait and the learned test go on, the first two twice)
 
 #include <st_shell/st_shell.h>
@@ -715,6 +715,27 @@ struct Inside : juce::AudioProcessorListener
     std::atomic<bool> armed { false };
 };
 
+/** Counts what a host hears of changes that are in no parameter. */
+struct Told : juce::AudioProcessorListener
+{
+    explicit Told (juce::AudioProcessor& p) : proc (p) { proc.addListener (this); }
+    ~Told() override { proc.removeListener (this); }
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { if (then) std::exchange (then, {})(); }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& d) override
+    {
+        if (! d.nonParameterStateChanged) return;
+        ++times;
+        names += d.programChanged;
+        alone += ! d.latencyChanged;             // (JUCE keeps it from the hosts of an AU)
+        if (answer) answer();
+    }
+    /** How often since the last time it was asked, once everything has come to rest. */
+    int count() { st::pumpMessages (0.3); return std::exchange (times, 0); }
+    juce::AudioProcessor& proc;
+    std::function<void()> then, answer;
+    int times = 0, names = 0, alone = 0;
+};
+
 bool waitFor (const std::atomic<bool>& done, int milliseconds = 3000)
 {
     for (int i = 0; i < milliseconds && ! done; ++i) std::this_thread::sleep_for (std::chrono::milliseconds (1));
@@ -813,8 +834,8 @@ void testWaiting()
             check (within == before && after != before && name == p.presets.getCurrentName(), "saved in the middle of " + what + " on " + (here ? "the message thread" : "another thread") + ", it is what was there before (" + before + "; " + within + "; " + after + ")");
             check (what == "redo" ? p.undoManager.canUndo() && ! p.undoManager.canRedo() : p.undoManager.canRedo() && ! p.undoManager.canUndo(), "and the history is what it should be");
             check (host.told == 1, "the host is told that there is a newer one (" + juce::String (host.told.load()) + " times)");
-            if (what == "undo") p.redoLastStep(); else p.undoLastStep();
-            check (host.told == 1, "but not if it hasn't saved");
+            st::pumpMessages (0.2);
+            check (host.told == 1, "and only once (" + juce::String (host.told.load()) + ")");
         }
     {
         // what the host has moved just before a step isn't in the trees yet: it is saved all the same, and doesn't end the history
@@ -970,6 +991,7 @@ void testWaiting()
     for (const bool preset : { false, true })
     {
         const auto p = opened();
+        Told host (*p);
         juce::File file;
         held (*p, sessions[2], [&]
         {
@@ -981,6 +1003,8 @@ void testWaiting()
         check (p->presets.getCurrentName() == "Mine" && p->getProgramName (0) == "Mine" && name == "Mine" && ! p->presets.isModified() && near (p->plain ("mix"), preset ? 50.0f : 80.0f)
                && p->uiState["tab"] == "tab 2" && p->presets.getPresets()[(size_t) p->presets.getCurrentIndex()].file == file, "saved as Mine while " + juce::String (preset ? "a preset" : "the session") + " waits: that is its name (" + p->presets.getCurrentName() + ")");
         removePreset (file);
+        const int times = host.count();
+        check (times == 1, "the host is told of it once (" + juce::String (times) + ")");
         // but it isn't that of a session that has come since
         const auto arrived = st::ProcessorBase::getArrivals (p->apvts);
         elsewhere ([&] { set (*p, 2); });
@@ -1258,6 +1282,145 @@ void testPreparing()
     }
 }
 
+/** Puts something right in the state after each restore, as some plug-ins do. */
+struct Fixing : Rich
+{
+    void stateRestored() override { Rich::stateRestored(); apvts.state.setProperty ("restores", restored.load(), nullptr); }
+};
+
+/** A host asks to save the project only if it hears of a change: once of each that is in no parameter, never of its own restore. */
+void testTold()
+{
+    std::printf ("What the host is told\n");
+    Rich source;
+    const juce::MemoryBlock sessions[] = { {}, source.session (1), source.session (2) };
+    const auto set = [&sessions] (Rich& p, int which) { p.setStateInformation (sessions[which].getData(), (int) sessions[which].getSize()); };
+    const auto elsewhere = [] (auto&& what) { std::thread (what).join(); };
+    const auto times = [] (int n) { return " (" + juce::String (n) + " times)"; };
+    const auto wires = [] (int n) { return [n] (juce::ValueTree& s) { s.appendChild (juce::ValueTree ("WIRES", { { "count", n } }), nullptr); }; };
+    {
+        Rich p;
+        p.presets.addFactoryPreset ("Wired 4", "Test", { { "gain", -3.0f } }, wires (4));
+        Told host (p);
+        const auto once = [&] (const juce::String& what, int names = 0)
+        {
+            const int n = host.count(), named = std::exchange (host.names, 0);
+            check (n == 1 && named == names && host.alone == 0, what + ": told once" + times (n) + (named != names ? ", of a name " + juce::String (named) : juce::String()));
+        };
+        const auto never = [&] (const juce::String& what) { const int n = host.count(); host.names = 0; check (n == 0, what + ": not told" + times (n)); };
+        never ("a new instance");
+        p.presets.loadPreset (3);
+        host.count();
+        host.names = 0;
+        p.presets.loadPreset (4);
+        once ("a preset with the same values and another chain", 1);
+        p.presets.loadPreset (4);
+        never ("the same one again");
+        p.presets.saveUserPreset ("Mine");
+        const auto file = p.presets.getPresets()[(size_t) p.presets.getCurrentIndex()].file;
+        once ("saved under a new name", 1);
+        p.undoManager.beginNewTransaction();
+        p.apvts.state.getChildWithName ("WIRES").setProperty ("count", 9, &p.undoManager);
+        once ("an edit in a tree of its own");
+        p.undoLastStep();
+        once ("undo of that");
+        p.redoLastStep();
+        once ("redo");
+        p.jumpInHistory (-1);
+        once ("a click into the list of steps");
+        int pauses = 0;                          // (on a busy machine it comes to rest in between)
+        double last = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 30; ++i)
+        {
+            p.matrix.addRouting (Rich::macro, "freq", 0.01f * (float) i);
+            st::pumpMessages (0.01);
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            pauses += std::exchange (last, now) < now - 60.0;
+        }
+        const int dragged = host.count();
+        check (dragged >= 1 && dragged <= 1 + pauses, "a modulation route that is being dragged: told once" + times (dragged) + (pauses > 0 ? ", with " + juce::String (pauses) + " pauses" : juce::String()));
+        p.undoManager.beginNewTransaction();
+        p.set ("gain", 1.0f);
+        p.apvts.copyState();
+        p.undoLastStep();
+        never ("values, which it hears of anyway");
+        p.uiState.setProperty ("tab", "another", nullptr);
+        never ("what only the window shows");
+        p.ab.toggle();
+        p.apvts.state.removeChild (p.apvts.state.getChildWithName ("WIRES"), nullptr);
+        host.count();
+        p.ab.toggle();
+        once ("A/B");
+        // what the plug-in writes by itself
+        const auto write = [&p] (int n) { st::ProcessorBase::changeQuietly (p.apvts, [&] { p.apvts.state.setProperty ("inside", n, nullptr); }); };
+        write (1);
+        never ("what a plug-in writes by itself");
+        p.apvts.state.setProperty ("own", 1, nullptr);
+        write (2);
+        once ("an edit just before that");
+        // the host saves right there, and saves what is new
+        juce::String saved;
+        host.answer = [&] { saved = p.saved()->getChildByName ("STATE")->getStringAttribute ("own"); };
+        p.apvts.state.setProperty ("own", 2, nullptr);
+        once ("a host that saves when it is told");
+        check (saved == "2", "it saves what it was told of (" + saved + ")");
+        host.answer = {};
+        removePreset (file);
+    }
+    // the host's own restores
+    for (const bool here : { true, false })
+    {
+        const juce::String where = here ? " on the message thread" : " on a thread of its own";
+        Fixing p;
+        Told host (p);
+        const auto restore = [&] (int which) { if (here) set (p, which); else elsewhere ([&] { set (p, which); }); };
+        const auto never = [&] (const juce::String& what, int which) { const int n = host.count(); check (n == 0 && whichIsIt (p.saved().get()) == which, what + where + ": not told" + times (n)); };
+        const auto once = [&] (const juce::String& what, int which) { const int n = host.count(); check (n == 1 && whichIsIt (p.saved().get()) == which, what + where + ": told once" + times (n)); };
+        restore (1);
+        never ("a session right after the start", 1);
+        restore (2);
+        never ("another one", 2);
+        p.presets.loadPreset (1);
+        restore (2);
+        never ("one right after a preset", 2);
+        host.then = [&] { restore (2); };
+        p.presets.loadPreset (1);
+        never ("one in the middle of a preset", 2);
+        p.undoManager.beginNewTransaction();
+        p.matrix.removeRouting (Rich::macro, "freq");
+        p.set ("mix", 11.0f);
+        p.apvts.copyState();
+        host.count();
+        host.then = [&] { juce::ignoreUnused (p.saved()); restore (2); };
+        p.undoLastStep();
+        never ("one in the middle of undo, where it saves as well", 2);
+        restore (2);
+        p.presets.loadPreset (1);
+        once ("a preset right after a session", 1);
+        host.then = [&] { p.presets.loadPreset (1); };
+        restore (2);
+        once ("a preset in the middle of a session", 1);
+        restore (2);
+        if (! here) p.takeSession();
+        p.apvts.state.setProperty ("own", 1, nullptr);
+        once ("an edit right after a session", 2);
+        restore (1);
+        p.presets.saveUserPreset ("Mine");
+        const auto file = p.presets.getPresets()[(size_t) p.presets.getCurrentIndex()].file;
+        const int n = host.count();
+        check (n == 1 && p.presets.getCurrentName() == "Mine", "a session that is saved as a preset at once" + where + ": told once" + times (n));
+        removePreset (file);
+    }
+    {
+        auto p = std::make_unique<Rich>();
+        st::pumpMessages (0.05);
+        p->apvts.state.setProperty ("own", 1, nullptr);
+        p.reset();
+        st::pumpMessages (0.2);
+        check (true, "an instance that is gone before it has told");
+    }
+}
+
 /** What only the sound knows is saved with the session it came with, or was learned in. */
 void testLearned()
 {
@@ -1375,6 +1538,162 @@ void testLearned()
 }
 
 //==============================================================================
+/** Going forth in the history leaves the rest of it there, and takes back nothing that isn't in it. */
+void testRedo()
+{
+    // a frequency that went to 0..1 and back often differs in its last digit: written a moment later, that must be no step of its own
+    juce::Random rng (11);
+    for (const bool list : { false, true })
+    {
+        Plugin p;
+        p.apvts.state.getChildWithProperty ("id", "time").removeProperty ("value", nullptr);     // as after a session from before there was that parameter
+        int lost = 0, wrong = 0;
+        constexpr int rounds = 1500;
+        for (int i = 0; i < rounds; ++i)
+        {
+            p.settle();
+            float set[3] {};
+            for (auto& f : set)
+            {
+                f = 20.0f * std::pow (1000.0f, rng.nextFloat());
+                p.undoManager.beginNewTransaction();
+                p.set ("freq", f);
+                p.apvts.copyState();
+            }
+            // back to the start, then forth: the state's timer comes after every step
+            const auto go = [&] (int steps) { if (list) p.jumpInHistory (steps); else if (steps > 0) p.redoLastStep(); else p.undoLastStep(); p.apvts.copyState(); };
+            if (list) go (-3); else for (int k = 0; k < 3; ++k) go (-1);
+            go (1);
+            if (p.undoManager.getRedoDescriptions().size() != 2) { ++lost; continue; }
+            go (1);
+            if (p.undoManager.getRedoDescriptions().size() != 1) { ++lost; continue; }
+            if (std::abs (p.plain ("freq") / set[1] - 1.0f) > 1.0e-5f) ++wrong;
+            if (list) { go (-1); if (p.undoManager.getRedoDescriptions().size() != 2) ++lost; }
+        }
+        check (lost == 0 && wrong == 0, juce::String (list ? "clicks into the list of steps" : "redo") + ": the later steps stay (" + juce::String (lost) + " of " + juce::String (rounds) + " times lost, " + juce::String (wrong) + " wrong)");
+    }
+    // the last edit isn't one of the steps that are asked for
+    for (const bool list : { false, true })
+    {
+        Plugin p;
+        p.settle();
+        p.undoManager.beginNewTransaction();
+        p.set ("gain", -20.0f);
+        p.apvts.copyState();
+        if (list) p.jumpInHistory (0); else p.redoLastStep();
+        check (near (p.plain ("gain"), -20.0f) && p.steps() == 1, juce::String (list ? "a click on where it is already" : "redo with nothing to redo") + " right after an edit leaves that alone (" + juce::String (p.plain ("gain")) + ")");
+    }
+    // what a new edit has replaced is gone: the last step, done again, doesn't bring it back
+    for (const bool list : { false, true })
+    {
+        Plugin p;
+        int back = 0;
+        constexpr int rounds = 1500;
+        for (int i = 0; i < rounds; ++i)
+        {
+            p.settle();
+            const auto edit = [&] (const char* id, float v) { p.undoManager.beginNewTransaction(); p.set (id, v); p.apvts.copyState(); };
+            edit ("gain", -10.0f);
+            edit ("gain", -20.0f);
+            p.undoLastStep();
+            edit ("freq", 20.0f * std::pow (1000.0f, rng.nextFloat()));
+            p.undoLastStep();
+            if (list) p.jumpInHistory (1); else p.redoLastStep();
+            p.apvts.copyState();
+            back += p.undoManager.getRedoDescriptions().size();
+        }
+        check (back == 0, juce::String (list ? "a click on the last step" : "redo of the last step") + " brings back nothing that an edit had replaced (" + juce::String (back) + " of " + juce::String (rounds) + ")");
+    }
+    // a host may move something else while it is told of the step: that stays too
+    for (const int steps : { -1, 1 })
+    {
+        struct Mover : juce::AudioProcessorListener
+        {
+            explicit Mover (Plugin& pl) : plugin (pl) { plugin.addListener (this); }
+            ~Mover() override { plugin.removeListener (this); }
+            void audioProcessorParameterChanged (juce::AudioProcessor*, int index, float) override { if (index == plugin.param ("time").getParameterIndex()) plugin.set ("mix", 33.0f); }
+            void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {}
+            Plugin& plugin;
+        };
+        Plugin p;
+        p.settle();
+        for (const float f : { 700.0f, 900.0f }) { p.undoManager.beginNewTransaction(); p.set ("time", f); p.apvts.copyState(); }
+        p.undoLastStep();
+        {
+            const Mover mover (p);
+            if (steps > 0) p.jumpInHistory (steps); else p.undoLastStep();
+        }
+        p.apvts.copyState();
+        check (near (p.plain ("mix"), 33.0f) && near (p.plain ("time"), steps > 0 ? 900.0f : 100.0f), "automation during " + juce::String (steps > 0 ? "a step forth" : "a step back") + " stays (" + juce::String (p.plain ("mix")) + ", " + juce::String (p.plain ("time")) + ")");
+    }
+    // a state may hold a value between two steps of its parameter: the parameter is on one, and that is no edit
+    {
+        juce::AudioProcessorValueTreeState::ParameterLayout l;
+        l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "coarse", 1 }, "Coarse", juce::NormalisableRange<float> (0.0f, 10.0f, 1.0f), 5.0f));
+        l.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "on", 1 }, "On", false));
+        l.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { "free", 1 }, "Free", juce::NormalisableRange<float> (0.0f, 10.0f), 5.0f));
+        Plugin p (std::move (l));
+        p.settle();
+        p.param ("on").setValueNotifyingHost (0.7f);
+        p.settle();
+        for (const float v : { 2.4f, 7.3f })
+        {
+            p.undoManager.beginNewTransaction();
+            p.apvts.state.getChildWithProperty ("id", "coarse").setProperty ("value", v, &p.undoManager);
+        }
+        p.undoManager.beginNewTransaction();
+        p.set ("free", 1.0f);
+        p.apvts.copyState();
+        p.jumpInHistory (-3);
+        p.apvts.copyState();
+        const int all = p.undoManager.getRedoDescriptions().size();
+        p.jumpInHistory (1);
+        p.apvts.copyState();
+        check (all == 3 && p.undoManager.getRedoDescriptions().size() == 2 && near (p.plain ("coarse"), 2.0f), "values between two steps of a parameter: the later steps stay (" + juce::String (all) + ", " + juce::String (p.undoManager.getRedoDescriptions().size()) + ", " + juce::String (p.plain ("coarse")) + ")");
+    }
+    // nor is what the host has moved just before
+    for (const int steps : { -1, 1 })
+    {
+        Plugin p;
+        p.settle();
+        for (const float f : { 700.0f, 900.0f }) { p.undoManager.beginNewTransaction(); p.set ("time", f); p.apvts.copyState(); }
+        p.undoLastStep();
+        p.set ("mix", 33.0f);
+        p.jumpInHistory (steps);
+        const float now = p.plain ("mix");
+        p.apvts.copyState();
+        check (near (now, 33.0f) && near (p.plain ("mix"), 33.0f) && near (p.plain ("time"), steps > 0 ? 900.0f : 100.0f), "automation just before " + juce::String (steps > 0 ? "a step forth" : "a step back") + " stays (" + juce::String (p.plain ("mix")) + ", " + juce::String (p.plain ("time")) + ")");
+    }
+}
+
+/** A host may let messages through while it is called: the list can be gone when the jump is done, and nobody touches it then. */
+void testListClosed()
+{
+    using List = st::UndoHistoryList;
+    Plugin p;
+    p.settle();
+    for (const float g : { -3.0f, -6.0f, -9.0f }) { p.undoManager.beginNewTransaction ("Gain"); p.set ("gain", g); p.apvts.copyState(); }
+    alignas (List) static std::array<std::byte, sizeof (List)> place;
+    auto* list = new (place.data()) List (p.undoManager, {});
+    list->setKeepOpen (true);
+    const auto size = list->getIdealSize();
+    list->setBounds (0, 0, size.x, size.y);
+    int jumped = 0;
+    std::array<std::byte, sizeof (List)> gone;
+    list->onJump = [&jumped, &gone, &p, list] (int steps)
+    {
+        p.jumpInHistory (steps);
+        list->~List();
+        place.fill (std::byte { 0 });
+        gone = place;
+        jumped = steps;
+    };
+    const auto at = juce::Point<int> (size.x / 2, List::margin + 6 + 2 * List::rowHeight + List::rowHeight / 2).toFloat();
+    list->mouseDown (st::testing::mouseEvent (*list, at));
+    check (jumped == -2 && near (p.plain ("gain"), -3.0f), "a click into the list goes there (" + juce::String (jumped) + ", " + juce::String (p.plain ("gain")) + ")");
+    check (place == gone, "a list that was closed meanwhile isn't touched any more");
+}
+
 void testUndo()
 {
     std::printf ("Undo\n");
@@ -1436,6 +1755,8 @@ void testUndo()
     click (gain, gain.getDialBounds().getCentre(), reset);
     p.undoLastStep();
     check (near (p.plain ("time"), 1500.0f, 0.1f) && near (p.plain ("gain"), -20.0f), "a value the host had changed before stays (" + juce::String (p.plain ("time")) + ")");
+    testRedo();
+    testListClosed();
 }
 
 //==============================================================================
@@ -1632,6 +1953,47 @@ void testTyped()
 }
 
 //==============================================================================
+/** A and B each have their preset, and their own "modified". */
+void testSlots()
+{
+    Plugin p;
+    auto& presets = p.presets;
+    const auto is = [&presets] (int index, const char* name, bool modified) { return presets.getCurrentIndex() == index && presets.getCurrentName() == name && presets.isModified() == modified; };
+    const auto now = [&presets] { return " (" + juce::String (presets.getCurrentIndex()) + " " + presets.getCurrentName() + (presets.isModified() ? ", modified)" : ")"); };
+    presets.loadPreset (1);
+    p.ab.toggle();
+    check (is (1, "Loud", false), "B starts as A" + now());
+    presets.loadPreset (2);
+    p.ab.toggle();
+    check (is (1, "Loud", false), "back in A it is A's preset" + now());
+    presets.loadNext();
+    check (is (2, "Dark", false), "and the next one is the one after that" + now());
+    presets.loadPrevious();
+    p.set ("gain", -20.0f);
+    p.ab.toggle();
+    check (is (2, "Dark", false), "B hasn't been changed" + now());
+    p.ab.toggle();
+    check (is (1, "Loud", true) && near (p.plain ("gain"), -20.0f), "A has" + now());
+    p.set ("gain", 6.0f);
+    check (is (1, "Loud", false), "until it is as it was" + now());
+    p.set ("gain", -20.0f);
+    p.ab.copyActiveToOther();
+    p.ab.toggle();
+    check (is (1, "Loud", true), "copied to B, B has, too" + now());
+
+    // a preset of the user's moves in the list when another is saved
+    presets.saveUserPreset ("Zed");
+    const auto zed = presets.getPresets()[(size_t) presets.getCurrentIndex()].file;
+    p.ab.toggle();
+    presets.saveUserPreset ("Abc");
+    const auto abc = presets.getPresets()[(size_t) presets.getCurrentIndex()].file;
+    p.ab.toggle();
+    const int index = presets.getCurrentIndex();
+    check (juce::isPositiveAndBelow (index, (int) presets.getPresets().size()) && presets.getPresets()[(size_t) index].file == zed && ! presets.isModified(), "it is found again where it is then" + now());
+    removePreset (abc);
+    removePreset (zed);
+}
+
 void testPresets()
 {
     std::printf ("Factory presets\n");
@@ -1662,6 +2024,8 @@ void testPresets()
     b.presets.loadPreset (4);
     check (near (a.plain ("gain"), 1.0f) && near (b.plain ("gain"), 2.0f), "one that differs between instances stays its own");
     check ((int) a.presets.getPresets()[5].state["which"] == 7 && (int) b.presets.getPresets()[5].state["which"] == 8, "also when only its own part differs");
+
+    testSlots();
 
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
     std::vector<std::unique_ptr<std::thread>> threads;
@@ -2258,7 +2622,7 @@ int main (int argc, char** argv)
     }
     {
         juce::ScopedJuceInitialiser_GUI juceInit;
-        const std::pair<const char*, void (*)()> parts[] = { { "header", testHeader }, { "save", testSaving }, { "arrival", testArrival }, { "restore", testRestoring }, { "wait", testWaiting }, { "older", testPreparing }, { "learned", testLearned }, { "undo", testUndo }, { "prompt", testPrompt },
+        const std::pair<const char*, void (*)()> parts[] = { { "header", testHeader }, { "save", testSaving }, { "arrival", testArrival }, { "restore", testRestoring }, { "wait", testWaiting }, { "older", testPreparing }, { "learned", testLearned }, { "told", testTold }, { "undo", testUndo }, { "prompt", testPrompt },
                                                             { "typed", testTyped }, { "presets", testPresets }, { "eased", testEased }, { "multiview", testMultiView }, { "blur", testBlur }, { "clock", testClock },
                                                             { "glass", testGlass }, { "imageinpath", testImageInPath }, { "still", testStillPicture }, { "limit", testPictureLimit } };
         for (const auto& [name, test] : parts)

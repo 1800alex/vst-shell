@@ -9,10 +9,11 @@ static const juce::Identifier stateType ("STATE"), windowType ("UI"), valueType 
 class ProcessorBase::SavedParts
 {
 public:
-    SavedParts (juce::AudioProcessorValueTreeState& s, juce::ValueTree& ui)
+    /** `stateChanged`: called after each change of the state that isn't a value's. */
+    SavedParts (juce::AudioProcessorValueTreeState& s, juce::ValueTree& ui, std::function<void()> stateChanged)
         : apvts (s),
-          state (s.state, [this] (const juce::ValueTree& child) { return isValue (child); }),
-          window (ui, [] (const juce::ValueTree&) { return false; })
+          state (s.state, [this] (const juce::ValueTree& child) { return isValue (child); }, std::move (stateChanged)),
+          window (ui, [] (const juce::ValueTree&) { return false; }, {})
     {
     }
 
@@ -61,13 +62,14 @@ private:
     class Copy : private juce::ValueTree::Listener
     {
     public:
-        Copy (juce::ValueTree& t, std::function<bool (const juce::ValueTree&)> f) : live (t), isValue (std::move (f)) { live.addListener (this); take(); }
+        Copy (juce::ValueTree& t, std::function<bool (const juce::ValueTree&)> f, std::function<void()> then) : live (t), isValue (std::move (f)), changed (std::move (then)) { live.addListener (this); take(); }
         ~Copy() override { live.removeListener (this); }
         juce::ValueTree get() const { const juce::ScopedLock sl (lock); return copy; }
 
     private:
         juce::ValueTree& live;
         const std::function<bool (const juce::ValueTree&)> isValue;
+        const std::function<void()> changed;
         juce::CriticalSection lock;          // held for the exchange only
         juce::ValueTree copy;
 
@@ -80,17 +82,47 @@ private:
             const juce::ScopedLock sl (lock);
             std::swap (copy, next);
         }
+        void takeAgain()
+        {
+            take();
+            if (changed) changed();
+        }
         bool isLiveValue (const juce::ValueTree& parent, const juce::ValueTree& child) const { return parent == live && isValue (child); }
 
-        void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override { if (! isLiveValue (t.getParent(), t)) take(); }
-        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child) override { if (! isLiveValue (parent, child)) take(); }
-        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int) override { if (! isLiveValue (parent, child)) take(); }
-        void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override { take(); }
-        void valueTreeRedirected (juce::ValueTree&) override { take(); }
+        void valueTreePropertyChanged (juce::ValueTree& t, const juce::Identifier&) override { if (! isLiveValue (t.getParent(), t)) takeAgain(); }
+        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child) override { if (! isLiveValue (parent, child)) takeAgain(); }
+        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int) override { if (! isLiveValue (parent, child)) takeAgain(); }
+        void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override { takeAgain(); }
+        void valueTreeRedirected (juce::ValueTree&) override { takeAgain(); }
     };
 
     juce::AudioProcessorValueTreeState& apvts;
     Copy state, window;
+};
+
+/** Calls tellNews() when nothing has changed for a moment: a route's depth that is being dragged is one change, not a hundred. */
+class ProcessorBase::Notice : private juce::Timer
+{
+public:
+    explicit Notice (ProcessorBase& p) : proc (p) {}
+    ~Notice() override { stopTimer(); }
+    void soon()
+    {
+        last = juce::Time::getMillisecondCounterHiRes();
+        if (! isTimerRunning()) startTimer (rest);
+    }
+
+private:
+    static constexpr int rest = 100;
+    ProcessorBase& proc;
+    double last = 0.0;                           // when something changed. (A timer that is started again can come too early)
+    void timerCallback() override
+    {
+        const double left = last + rest - juce::Time::getMillisecondCounterHiRes();
+        if (left > 0.0) return startTimer (juce::jmax (1, juce::roundToInt (left)));
+        stopTimer();
+        proc.tellNews();
+    }
 };
 
 //==============================================================================
@@ -107,8 +139,11 @@ ProcessorBase::ProcessorBase (const BusesProperties& buses, juce::AudioProcessor
         stateRestored();
     };
     undoManager.takeValues = [this] { apvts.copyState(); };
-    savedParts = std::make_unique<SavedParts> (apvts, uiState);
+    notice = std::make_unique<Notice> (*this);
+    savedParts = std::make_unique<SavedParts> (apvts, uiState, [this] { notice->soon(); });
     self = this;
+    // (what the subclass's constructor puts into the state is no news)
+    juce::MessageManager::callAsync ([safe = self] { if (auto* p = safe.get(); p != nullptr && ! p->known.isValid()) p->known = p->savedParts->getState(); });
     instanceNumber = InstanceRegistry::get().add (this);
 }
 
@@ -239,7 +274,7 @@ int ProcessorBase::putIn()
     {
         std::shared_ptr<Session> session;
         juce::ValueTree itsState;                                    // (it may get another one, with another name, meanwhile)
-        bool ownValues = false, windowGiven = false;
+        bool ownValues = false, windowGiven = false, fromHost = false;
         {
             const juce::ScopedLock sl (sessionLock);
             if (waiting == nullptr || (! here && waiting->given)) return count;
@@ -247,6 +282,7 @@ int ProcessorBase::putIn()
             itsState = session->state;
             ownValues = session->ownValues;
             windowGiven = session->windowGiven;
+            fromHost = session->fromHost;
             if (here) taken = session;
         }
         if (here)
@@ -256,6 +292,7 @@ int ProcessorBase::putIn()
                 auto state = itsState.createCopy();
                 if (! ownValues) keepCurrentValues (state);          // (the host may have moved parameters since: they stay where they are)
                 apvts.replaceState (state);
+                if (fromHost) known = session->edited ? juce::ValueTree (stateType) : savedParts->getState();     // (that is like none it can be)
             }
             if (session->window.isValid()) uiState.copyPropertiesAndChildrenFrom (session->window, nullptr);
         }
@@ -308,7 +345,7 @@ void ProcessorBase::tellRestored()
         }
         p->presets.sessionRestored();
         p->undoManager.clearUndoHistory();
-        p->stateRestored();
+        p->changeQuietly ([p] { p->stateRestored(); });
     });
     if (! sent) tellingRestored = false;
 }
@@ -367,7 +404,7 @@ void ProcessorBase::setStateInformation (const void* data, int size)
         const juce::ScopedLock sl (sessionLock);
         if (waiting != nullptr)
         {
-            if (! session->state.isValid()) { session->state = waiting->state; session->ownValues = waiting->ownValues; session->fromHost = waiting->fromHost; }
+            if (! session->state.isValid()) { session->state = waiting->state; session->ownValues = waiting->ownValues; session->fromHost = waiting->fromHost; session->edited = waiting->edited; }
             if (! session->window.isValid()) { session->window = waiting->window; session->windowGiven = waiting->windowGiven; }
         }
         waiting = session;
@@ -498,6 +535,7 @@ void ProcessorBase::setPropertiesOf (juce::AudioProcessorValueTreeState& s, cons
     auto named = p->waiting->state.createCopy();
     for (const auto& property : properties) named.setProperty (property.name, property.value, nullptr);
     p->waiting->state = named;
+    p->waiting->edited = true;
 }
 
 /** In one's turn, before the first value is set: what a host that saves meanwhile gets, whatever has been set by then. */
@@ -516,8 +554,50 @@ juce::ValueTree ProcessorBase::copySavedState() const
 }
 
 //==============================================================================
+/** Whether the state is another one than the host knows, apart from the values: those it hears of itself. */
+bool ProcessorBase::isNews() const
+{
+    const auto now = savedParts->getState();
+    return known.isValid() && known != now && ! known.isEquivalentTo (now);
+}
+
+void ProcessorBase::tellNews()
+{
+    {
+        const juce::ScopedLock sl (sessionLock);
+        if (waiting != nullptr || incoming.isValid())                // in the middle of something: a session may still replace it
+        {
+            notice->soon();
+            return;
+        }
+    }
+    if (isNews()) tellHost();
+}
+
+/** (The latency hasn't changed, but JUCE tells the hosts of an AU nothing without it.) */
+void ProcessorBase::tellHost()
+{
+    const auto before = std::exchange (known, savedParts->getState());
+    const bool named = before.isValid() && PresetManager::getNameIn (before) != PresetManager::getNameIn (known);
+    updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true).withLatencyChanged (true).withProgramChanged (named));
+}
+
+void ProcessorBase::changeQuietly (const std::function<void()>& change)
+{
+    const bool news = isNews();                                      // (an edit from just before: that is told as it is)
+    change();
+    if (! news) known = savedParts->getState();
+}
+
+void ProcessorBase::changeQuietly (juce::AudioProcessorValueTreeState& s, const std::function<void()>& change)
+{
+    if (auto* p = dynamic_cast<ProcessorBase*> (&s.processor)) p->changeQuietly (change);
+    else change();
+}
+
+//==============================================================================
 /** One step sets many values, and a host is called with each: if it saves then, it gets the state from before the step, and is told
-    afterwards that there is a newer one. (The latency hasn't changed, but JUCE tells the hosts of an AU nothing without it.) */
+    afterwards that there is a newer one. */
 void ProcessorBase::inHistory (const std::function<void()>& step)
 {
     bool saved = false;
@@ -531,9 +611,9 @@ void ProcessorBase::inHistory (const std::function<void()>& step)
             const juce::ScopedLock sl (sessionLock);
             saved = std::exchange (incomingSaved, false);
         }
-        putIn();
+        if (putIn() > 0) saved = false;                              // (that is newer than the step, and the host's own if it was a session)
     }
-    if (saved) updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged (true).withLatencyChanged (true));
+    if (saved) tellHost();
 }
 
 void ProcessorBase::undoLastStep()
@@ -542,9 +622,7 @@ void ProcessorBase::undoLastStep()
     {
         apvts.copyState();
         undoManager.undo();
-        // a value that went to 0..1 and back can differ in its last digit: written as a step of its own, it would end the redo list
-        apvts.copyState();
-        undoManager.undoCurrentTransactionOnly();
+        dropRounding();
     });
 }
 
@@ -554,7 +632,25 @@ void ProcessorBase::jumpInHistory (int steps)
     {
         for (int i = steps; i < 0; ++i) undoManager.undo();
         for (int i = steps; i > 0; --i) undoManager.redo();
+        dropRounding();
     });
+}
+
+/** Right after a step in the history: a value that went to 0..1 and back can differ in its last digit, or was between two steps of its
+    parameter. Written a moment later that would be a step of its own and end the redo list, so the state gets it now, past the history.
+    What differs by more has been moved by somebody else meanwhile: that is an edit. */
+void ProcessorBase::dropRounding()
+{
+    for (auto child : apvts.state)
+    {
+        if (! savedParts->isValue (child) || ! child.hasProperty (valueProperty)) continue;
+        const auto id = child[idProperty].toString();
+        const auto& p = *apvts.getParameter (id);
+        const auto now = apvts.getRawParameterValue (id)->load(), written = (float) child[valueProperty];
+        const auto made = p.convertFrom0to1 (p.convertTo0to1 (written));
+        if (! juce::exactlyEqual (now, written) && std::abs (p.convertTo0to1 (now) - p.convertTo0to1 (made)) <= 1.0e-6f)
+            child.setProperty (valueProperty, now, nullptr);
+    }
 }
 
 } // namespace st

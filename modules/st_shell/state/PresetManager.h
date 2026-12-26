@@ -69,6 +69,9 @@ public:
 
     /** Re-sync after the host restores a session (keeps the stored preset name). */
     void sessionRestored();
+    /** What isModified() compares the parameters with; and the way back, when the state it belongs to is there again (A/B). */
+    const std::vector<float>& getUnmodified() const noexcept { return snapshot; }
+    void slotRestored (const std::vector<float>& unmodified);
 
 private:
     /** The factory presets of all instances in the process: equal ones are one object. */
@@ -101,11 +104,12 @@ private:
 
     void applyState (const juce::ValueTree&, const juce::String& name, int index);
     void takeSnapshot();
+    void findCurrent();
     static juce::ValueTree readFile (const juce::File&, juce::String* nameOut = nullptr);
 };
 
 //==============================================================================
-/** A/B comparison slots. */
+/** A/B comparison slots. Each has its preset, and what is modified in it. */
 class ABCompare : public juce::ChangeBroadcaster
 {
 public:
@@ -120,8 +124,15 @@ public:
     void copyActiveToOther();
 
 private:
+    struct Slot
+    {
+        juce::ValueTree state;
+        std::vector<float> unmodified;           // see PresetManager
+    };
+    Slot current() const;
+
     juce::AudioProcessorValueTreeState& apvts;
-    std::array<juce::ValueTree, 2> slots;
+    std::array<Slot, 2> slots;
     int active = 0;
 };
 
