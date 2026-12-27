@@ -703,14 +703,17 @@ void testFiltersAndUtils()
     an accurate pass band, stable, and no jumps while the cutoff is dragged all the way to 30 kHz (raising a
     non-resonant cut's cutoff may only ever raise the curve). Regression: high cuts near / past Nyquist bulged,
     rippled and jumped. */
-void testCutsNeat()
+void testCutsNeat (st::dsp::eq::CutStyle style)
 {
-    std::printf ("Cut filters: neat at any cutoff (to 30 kHz)\n");
     using namespace st::dsp::eq;
+    const bool analogStyle = style == CutStyle::analog;
+    std::printf ("Cut filters (%s): neat at any cutoff (to 30 kHz)\n", analogStyle ? "analog" : "bilinear");
     int wiggly = 0, offCorner = 0, passBand = 0, unstable = 0, jumps = 0, cases = 0;
     double worstPass = 0.0, worstCorner = 0.0;
     std::string cornerWhere, passWhere;
     std::string firstBad;
+    double worstBand = 0.0, worstTop = 0.0;
+    std::string bandWhere;
     auto extrema = [] (const std::vector<double>& v)
     {
         int n = 0, lastSign = 0;
@@ -735,7 +738,7 @@ void testCutsNeat()
                         ++cases;
                         EqBandSpec spec { shape, f, 0.0, q, order };
                         const auto a = designAnalog (spec);
-                        const auto d = designDigital (a, fs);
+                        const auto d = designDigital (a, fs, style);
                         for (int i = 0; i < d.numSections; ++i)
                         {
                             const auto& c = d.sections[(size_t) i];
@@ -778,6 +781,17 @@ void testCutsNeat()
                                 const double change = dig[k] - prev[k];
                                 if (dig[k] > -60.0 && (up ? change < -1.0e-3 : change > 1.0e-3)) { ++jumps; if (firstBad.empty()) firstBad = fmt ("jump: order %d f %g fs %g at %g dB", order, f, fs, change); break; }
                             }
+                        // analog style: the analog curve all the way to 20 kHz (down to -24 dB), and exact there
+                        // (the skirt of a low cut far up can't be held by a filter of its order: those up to 5 kHz)
+                        if (analogStyle)
+                        {
+                            for (size_t k = 0; k < dig.size() && (shape == EqShape::highCut || f <= 5000.0); ++k)
+                                if (20.0 * std::pow (0.98 * 0.5 * fs / 20.0, (double) k / 399.0) <= 20000.0 && ana[k] > -24.0)
+                                    if (const double e = std::abs (dig[k] - ana[k]) / (order <= 2 ? 1.0 : order <= 4 ? 1.3 : 2.4); e > worstBand)
+                                        { worstBand = e; bandWhere = fmt ("order %d q %g f %g fs %g", order, q, f, fs); }
+                            if (f < 20000.0 && a.magnitude (20000.0) > 1.0e-5)
+                                worstTop = std::max (worstTop, std::abs (toDb (std::abs (d.response (20000.0, fs))) - toDb (a.magnitude (20000.0))));
+                        }
                         prev = dig;
                     }
                 }
@@ -788,6 +802,16 @@ void testCutsNeat()
     check (passBand == 0, fmt ("cut pass band follows the analog curve (worst %.2f dB)", worstPass));
     check (unstable == 0, "cut sections stable");
     check (jumps == 0, "dragging a cut's cutoff up to 30 kHz never jumps");
+    if (analogStyle)
+    {
+        std::printf ("  against the analog curve up to 20 kHz: %.2f of what is allowed (%s), at 20 kHz %.4f dB\n", worstBand, bandWhere.c_str(), worstTop);
+        check (worstBand < 1.75, fmt ("analog cuts follow the analog curve up to 20 kHz (%.2f)", worstBand));
+        check (worstTop < 0.02, fmt ("analog cuts are exact at 20 kHz (%.4f dB)", worstTop));
+        // the example from st-eq issue 5: high cut at 16 kHz, 48 kHz, level at 20 kHz
+        for (const auto& [order, want] : { std::pair { 2, -5.37 }, std::pair { 4, -8.43 } })
+            check (std::abs (toDb (std::abs (designDigital (EqBandSpec { EqShape::highCut, 16000.0, 0.0, 0.70710678, order }, 48000.0, style).response (20000.0, 48000.0))) - want) < 0.02,
+                   fmt ("high cut 16 kHz, order %d: the analog level at 20 kHz", order));
+    }
 }
 
 void testEqDesign()
@@ -925,9 +949,9 @@ void testEqStability()
         {
             const auto shape = shapes[si];
             const bool cut = shape == EqShape::lowCut || shape == EqShape::highCut;
-            for (auto style : { CutStyle::bilinear, CutStyle::matched })
+            for (auto style : { CutStyle::bilinear, CutStyle::matched, CutStyle::analog })
             {
-                if (style == CutStyle::matched && ! cut) continue;
+                if (style != CutStyle::bilinear && ! cut) continue;
                 for (int order = 1; order <= kMaxOrder; ++order)
                 {
                     if (order > 1 && ! hasSlope (shape)) break;
@@ -963,7 +987,7 @@ void testEqStability()
                                     // no needle-sharp resonance the analog band doesn't have: where a pole that close to the
                                     // circle rings, the band is no louder than the analog band ever gets (+12 dB). (Broader
                                     // errors near Nyquist are the matching tests' business.)
-                                    if (r > 0.999 && ! (cut && style == CutStyle::bilinear))   // (bilinear cuts: testCutsNeat)
+                                    if (r > 0.999 && ! (cut && style != CutStyle::matched))   // (bilinear and analog cuts: testCutsNeat)
                                     {
                                         const double hz = poleHz (c, fs);
                                         const double over = std::abs (d.response (hz, fs)) / std::max (1.0e-12, std::max (analogMax, a.magnitude (hz)));
@@ -1822,7 +1846,8 @@ int main (int argc, char** argv)
         { "eqDesign", testEqDesign },
         { "eqStability", testEqStability },
         { "eqNearNyquist", testEqNearNyquist },
-        { "cutsNeat", testCutsNeat },
+        { "cutsNeat", [] { testCutsNeat (st::dsp::eq::CutStyle::bilinear); } },
+        { "cutsAnalog", [] { testCutsNeat (st::dsp::eq::CutStyle::analog); } },
         { "convolver", testConvolver },
         { "stft", testStft },
         { "fastForms", testFastForms },

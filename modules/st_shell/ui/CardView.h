@@ -52,6 +52,7 @@ public:
         juce::Colour colour = {};                         // transparent = the heading's
         bool bipolar = false;
         std::function<juce::String (float)> text = {};    // plain value -> text (null = the parameter's own, shortened)
+        std::function<float()> resetValue = {};           // plain value a reset goes to (null = the parameter's default)
     };
 
     int getNumKnobs() const noexcept { return (int) knobs.size(); }

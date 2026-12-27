@@ -185,7 +185,7 @@ void ParameterControl::nameUndoStep (juce::RangedAudioParameter& p) { gesture::n
 
 void ParameterControl::resetToDefault()
 {
-    setNormalisedAsGesture (param.getDefaultValue());
+    setNormalisedAsGesture (getResetValue != nullptr ? param.convertTo0to1 (getResetValue()) : param.getDefaultValue());
 }
 
 void ParameterControl::openValueEntry (juce::Rectangle<int> area)

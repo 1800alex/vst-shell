@@ -950,6 +950,72 @@ namespace
     }
 }
 
+namespace
+{
+    /** CutStyle::analog. Like the bilinear transform this only bends the frequency axis, so a cut keeps its shape and can't
+        wiggle, but Nyquist is not infinitely far away: with p = sin^2 (w / 2) the digital frequency w hears the analog one at
+            W^2 = s 4 p / (1 - b p)        (bilinear: b = 1)
+        which is still a biquad per second-order section: |H|^2 of a cut is a ratio of polynomials in W^2, so of the same
+        order in p, and the minimum-phase biquad with that magnitude follows directly.
+        s puts the corner exactly where it is set, b makes 20 kHz (0.92 Nyquist at low sample rates) exact, too. For corners
+        above that, b stays at its limit (the slope of the axis is right there) and past Nyquist the corner simply moves
+        on, so raising a cut's cutoff only ever raises the curve.
+        Returns false for sections that aren't pure cuts. */
+    bool analogCutSection (const AnalogSection& s, double fs, BiquadCoeffs& c) noexcept
+    {
+        if (s.allPass || s.d0 <= 0.0) return false;
+        const bool lp = std::abs (s.n2) < 1.0e-300 && std::abs (s.n1) < 1.0e-300 && s.n0 > 0.0;
+        const bool hp = std::abs (s.n0) < 1.0e-300 && (s.firstOrder ? s.n1 > 0.0 : std::abs (s.n1) < 1.0e-300 && s.n2 > 0.0);
+        if (! (lp || hp)) return false;
+
+        auto phi = [] (double w) { const double x = std::sin (0.5 * w); return x * x; };
+        const double corner = s.firstOrder ? s.d0 : std::sqrt (s.d0);        // rad/s
+        const double w0 = std::max (1.0e-6, corner / fs), wc = std::min (w0, kPi), pc = phi (wc);
+        const double wr = std::min (kTwoPi * 20000.0 / fs, 0.92 * kPi), pr = phi (wr);
+        double b = (1.0 - wr * std::sin (wr) / (4.0 * pr)) / pr;             // the limit for a corner at wr
+        if (w0 < wr * (1.0 - 1.0e-4))
+        {
+            const double ratio = (wr / w0) * (wr / w0);
+            b = (ratio * pc - pr) / (pc * pr * (ratio - 1.0));
+        }
+
+        // (W / corner)^2 = g p / (1 - b p)
+        const double beyond = wc / w0;
+        const double g = beyond * beyond * (1.0 - b * pc) / pc;
+        const double t = std::sqrt (1.0 - b), z = (1.0 - t) / (1.0 + t);     // |1 + z e^-jw|^2 = (1 + z)^2 (1 - b p)
+
+        if (s.firstOrder)
+        {
+            const double v = std::sqrt (1.0 - b + g);                       // a0 + a1 = 1, a0 - a1 = v
+            const double a0 = 0.5 * (1.0 + v), a1 = 0.5 * (1.0 - v);
+            const double k = (lp ? s.n0 / s.d0 / (1.0 + z) : 0.5 * s.n1 * std::sqrt (g)) / a0;
+            c.b0 = k; c.b1 = lp ? k * z : -k; c.b2 = 0.0;
+            c.a1 = a1 / a0; c.a2 = 0.0;
+            return true;
+        }
+
+        // the denominator's |A|^2 = 1 + p1 p + p2 p^2: at p = 0 and 1 the squares of a0 + a1 + a2 and a0 - a1 + a2
+        const double d = s.d1 * s.d1 / s.d0;
+        const double p1 = d * g - 2.0 * (b + g);
+        const double v = std::sqrt ((1.0 - b - g) * (1.0 - b - g) + d * g * (1.0 - b));
+        const double sum = 0.5 * (1.0 + v), difference = 0.5 * std::sqrt (std::max (0.0, 2.0 + p1 + 2.0 * v));   // a0 + a2, a0 - a2
+        const double a0 = 0.5 * (sum + difference);
+        c.a1 = 0.5 * (1.0 - v) / a0;
+        c.a2 = 0.5 * (sum - difference) / a0;
+        if (lp)
+        {
+            const double k = s.n0 / s.d0 / ((1.0 + z) * (1.0 + z) * a0);
+            c.b0 = k; c.b1 = 2.0 * k * z; c.b2 = k * z * z;
+        }
+        else
+        {
+            const double k = 0.25 * s.n2 * g / a0;
+            c.b0 = k; c.b1 = -2.0 * k; c.b2 = k;
+        }
+        return true;
+    }
+}
+
 Digital designDigital (const Analog& a, double sampleRate, CutStyle style) noexcept
 {
     Digital d;
@@ -970,7 +1036,7 @@ Digital designDigital (const Analog& a, double sampleRate, CutStyle style) noexc
             standard[(size_t) i] = standard[(size_t) same];
             continue;
         }
-        if (style == CutStyle::matched || ! cutSection (s, fs, c))
+        if (style == CutStyle::matched || ! (style == CutStyle::analog ? analogCutSection (s, fs, c) : cutSection (s, fs, c)))
         {
             BandContext band;
             band.gainDb = safeDb (std::abs (a.gain));

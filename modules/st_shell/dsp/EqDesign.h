@@ -80,8 +80,9 @@ namespace eq
     /** How cut filters (low / high cut) are made digital. bilinear (default): pre-warped bilinear, neat at any
         cutoff (exact corner, never wiggles or jumps, falls away faster right at Nyquist). matched: analog-matched
         like the other shapes (for designs whose error is corrected afterwards, e.g. a natural-phase FIR: its
-        error stays bounded, the bilinear one goes to -inf at Nyquist). */
-    enum class CutStyle { bilinear, matched };
+        error stays bounded, the bilinear one goes to -inf at Nyquist). analog: as neat as bilinear (never wiggles or
+        jumps), but it keeps the analog slope up to the top of the audio band: the corner and 20 kHz are exact. */
+    enum class CutStyle { bilinear, matched, analog };
     Digital designDigital (const Analog&, double sampleRate, CutStyle = CutStyle::bilinear) noexcept;
     inline Digital designDigital (const EqBandSpec& s, double sampleRate, CutStyle style = CutStyle::bilinear) noexcept { return designDigital (designAnalog (s), sampleRate, style); }
 

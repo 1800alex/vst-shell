@@ -47,6 +47,7 @@ void CardView::updateKnobs()
             k->setLook (Knob::Look::glass);   // on every card, also of a plug-in whose own window has other knobs
             k->setBipolar (s.bipolar);
             k->setTitle (s.label);
+            k->getResetValue = s.resetValue;
             addChildComponent (*k);
             knobs.push_back (std::move (k));
         }

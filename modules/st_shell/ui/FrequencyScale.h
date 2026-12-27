@@ -55,6 +55,11 @@ public:
     /** The direction to use (unset = standard). Asked at the start of every drag or scroll on the ruler, so a setting
         shared by several instances (a user setting) applies to all of them as soon as one changes it. */
     std::function<Direction()> getDirection;
+    /** What Cmd- / Alt-clicking a grip sets Q to (unset = the parameter's default), e.g. the shape's neutral Q. */
+    std::function<float()> getDefaultQ;
+    /** The number the readout shows for a Q (unset = the parameter's plain value), for a plug-in that counts Q differently for
+        some shapes. Give the parameter's text the same number: that is what typing a value reads. */
+    std::function<float (float plain)> getShownQ;
 
     /** The band's frequency was moved elsewhere (its dot in a display) by about `pixels` on screen. Call it with 0
         every frame while a drag is held still: the view then stays until it is released. */

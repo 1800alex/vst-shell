@@ -47,6 +47,8 @@ public:
 
     /** Optional: called on right-click before the host/context menu is shown so owners can add items. */
     std::function<void (juce::PopupMenu&)> extendContextMenu;
+    /** Optional: the plain value a reset goes to (unset = the parameter's default). */
+    std::function<float()> getResetValue;
 
 protected:
     juce::RangedAudioParameter& param;

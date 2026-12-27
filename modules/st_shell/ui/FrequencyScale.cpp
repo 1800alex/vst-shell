@@ -689,7 +689,8 @@ void FrequencyScale::paintReadout (juce::Graphics& g)
         g.drawText (s, right, juce::Justification::centredLeft, false);
     };
     const float shown = juce::jlimit (0.0f, 1.0f, wBracket);
-    text ("Q " + juce::String (qValue, qValue < 10.0f ? 2 : 1), wRange * (1.0f - wNotes * (1.0f - wQ)) * shown);
+    const float shownQ = getShownQ != nullptr ? getShownQ (qValue) : qValue;
+    text ("Q " + juce::String (shownQ, shownQ < 10.0f ? 2 : 1), wRange * (1.0f - wNotes * (1.0f - wQ)) * shown);
     if (wFine > 0.02f)
     {
         const float d = hz - from;
@@ -775,7 +776,7 @@ void FrequencyScale::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isAltDown() || e.mods.isCommandDown())
     {
         if (z == Zone::ruler) { resetToDefault(); return; }
-        gesture::set (qParam, qAttachment, undo, qParam.getDefaultValue());
+        gesture::set (qParam, qAttachment, undo, getDefaultQ != nullptr ? qParam.convertTo0to1 (getDefaultQ()) : qParam.getDefaultValue());
         return;
     }
     drag = z;
