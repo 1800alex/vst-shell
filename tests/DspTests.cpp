@@ -1214,6 +1214,182 @@ void testEqNearNyquist()
     }
 }
 
+/** Flat-top bells (EqBandSpec::bellSlopes): 12 dB/oct is the classic bell to the last bit, nothing changes for callers that don't ask,
+    and the steeper ones are flat on top, as wide at half their gain as the classic one, never overshoot, mirror boost and cut, and
+    their digital designs follow them, stay stable and glide without clicks. */
+void testBellSlopes()
+{
+    std::printf ("Bell slopes (flat-top bells)\n");
+    using namespace st::dsp::eq;
+    const auto bell = [] (double f, double g, double q, int order, bool slopes = true)
+    {
+        EqBandSpec s { EqShape::bell, f, g, q, order };
+        s.bellSlopes = slopes;
+        return s;
+    };
+    const int steep[] = { 4, 6, 8, 12, 16, 20 };
+
+    // who gets what
+    {
+        bool same = true;
+        const auto equal = [] (const Analog& a, const Analog& b)
+        {
+            const std::equal_to<double> eq;
+            bool e = a.numSections == b.numSections && eq (a.gain, b.gain);
+            for (int i = 0; e && i < a.numSections; ++i)
+            {
+                const auto& x = a.sections[(size_t) i];
+                const auto& y = b.sections[(size_t) i];
+                e = eq (x.n2, y.n2) && eq (x.n1, y.n1) && eq (x.n0, y.n0) && eq (x.d1, y.d1) && eq (x.d0, y.d0) && x.firstOrder == y.firstOrder;
+            }
+            return e;
+        };
+        for (double f : { 30.0, 1000.0, 15000.0 })
+            for (double g : { -30.0, -3.0, 0.0, 12.0 })
+                for (double q : { 0.1, 1.0, 20.0 })
+                {
+                    const auto classic = designAnalog (EqBandSpec { EqShape::bell, f, g, q, 2 });
+                    for (int order : { 1, 2, 3 })       same &= equal (classic, designAnalog (bell (f, g, q, order)));
+                    for (int order = 1; order <= 20; ++order) same &= equal (classic, designAnalog (EqBandSpec { EqShape::bell, f, g, q, order }));
+                }
+        check (same, "12 dB/oct is the classic bell, and so is every bell that doesn't ask for slopes");
+        check (! hasSlope (EqShape::bell), "hasSlope: bells have none for those who don't ask");
+    }
+
+    // the analog shape
+    double offCentre = 0.0, offEdge = 0.0, over = 0.0, mirror = 0.0, notSteeper = 0.0;
+    for (double g : { -24.0, -6.0, 3.0, 12.0, 30.0 })
+        for (double q : { 0.05, 0.3, 1.0, 5.0, 40.0 })
+        {
+            const double f = 1000.0, half = 0.5 / q, up = half + std::sqrt (half * half + 1.0);   // the edges: f / up, f * up
+            std::array<double, 400> last {};
+            for (int order : { 2, 4, 6, 8, 12, 16, 20 })
+            {
+                const auto a = designAnalog (bell (f, g, q, order)), inverse = designAnalog (bell (f, -g, q, order));
+                check (a.numSections == order / 2, fmt ("bell order %d: %d biquads", order, a.numSections));
+                offCentre = std::max (offCentre, std::abs (a.magnitudeDb (f) - g));
+                for (double e : { f / up, f * up }) offEdge = std::max (offEdge, std::abs (a.magnitudeDb (e) - 0.5 * g));
+                for (int k = 0; k < 400; ++k)
+                {
+                    const double hz = f * std::pow (2.0, (k - 199.5) / 25.0), db = a.magnitudeDb (hz) * (g < 0.0 ? -1.0 : 1.0);
+                    over = std::max ({ over, db - std::abs (g), -db });
+                    mirror = std::max (mirror, std::abs (a.magnitudeDb (hz) + inverse.magnitudeDb (hz)));
+                    // steeper = nearer the full gain between the edges, nearer 0 dB outside
+                    const bool inside = hz > f / up && hz < f * up;
+                    if (order > 2) notSteeper = std::max (notSteeper, inside ? last[(size_t) k] - db : db - last[(size_t) k]);
+                    last[(size_t) k] = db;
+                }
+            }
+        }
+    std::printf ("  analog: centre off by %.1e dB, half gain at the edges off by %.1e, over / under %.1e, boost + cut %.1e, less steep than the slope before %.1e\n",
+                 offCentre, offEdge, over, mirror, notSteeper);
+    check (offCentre < 1.0e-6 && offEdge < 1.0e-6, "steep bells: the gain at the centre, half of it (dB) at the classic bell's edges");
+    check (over < 1.0e-6, "steep bells never overshoot, on top or beside it");
+    check (mirror < 1.0e-6, "a steep cut mirrors the boost");
+    check (notSteeper < 1.0e-6, "each slope is steeper than the one before, on both sides");
+    // the whole curve is the Butterworth band shelf: |H|^2 = (X + g) / (X + 1/g), X = (Q (f / f0 - f0 / f))^order, whose sides fall by 6 dB per octave and order
+    {
+        double off = 0.0;
+        for (int order : { 2, 4, 6, 8, 12, 16, 20 })
+            for (double gain : { -18.0, 6.0, 30.0 })
+                for (double q : { 0.1, 1.0, 12.0 })
+                {
+                    const auto a = designAnalog (bell (1000.0, gain, q, order));
+                    const double g = std::pow (10.0, gain / 20.0);
+                    for (double hz = 10.0; hz < 1.0e5; hz *= 1.07)
+                    {
+                        const double x = std::pow (std::abs (q * (hz / 1000.0 - 1000.0 / hz)), (double) order);
+                        off = std::max (off, std::abs (a.magnitudeDb (hz) - 10.0 * std::log10 ((x + g) / (x + 1.0 / g))));
+                    }
+                }
+        check (off < 1.0e-6, fmt ("steep bells are the Butterworth band shelf of their order (off by %.1e dB)", off));
+    }
+
+    // digital: the practical range, up to the top, and stability everywhere
+    for (double fs : { 44100.0, 48000.0, 96000.0 })
+        for (auto style : { CutStyle::bilinear, CutStyle::matched })
+        {
+            double worst[3] {}, ring = 0.0;
+            std::string where[3], ringWhere;
+            int unstable = 0, designs = 0;
+            for (double f : { 10.0, 25.0, 120.0, 1000.0, 5000.0, 8000.0, 12000.0, 16000.0, 19000.0, 23000.0, 30000.0 })
+                for (double g : { -30.0, -18.0, -6.0, 1.0, 6.0, 18.0, 30.0 })
+                    for (double q : { 0.025, 0.1, 0.3, 1.0, 4.0, 12.0, 40.0 })
+                        for (int order : steep)
+                        {
+                            const auto a = designAnalog (bell (f, g, q, order));
+                            const auto d = designDigital (a, fs, style);
+                            ++designs;
+                            for (int i = 0; i < d.numSections; ++i)
+                            {
+                                const auto& c = d.sections[(size_t) i];
+                                if (! (std::isfinite (c.b0 + c.b1 + c.b2) && std::abs (c.a2) < 1.0 && std::abs (c.a1) < 1.0 + c.a2)) ++unstable;
+                            }
+                            const int zone = f <= 5000.0 && q >= 0.3 && q <= 12.0 && std::abs (g) <= 18.0 ? 0 : f <= 12000.0 ? 1 : 2;
+                            for (int k = 0; k < 200; ++k)
+                            {
+                                const double hz = 10.0 * std::pow (std::min (20000.0, 0.45 * fs) / 10.0, k / 199.0);
+                                const double e = std::abs (toDb (std::abs (d.response (hz, fs))) - toDb (a.magnitude (hz)));
+                                if (e > worst[zone]) { worst[zone] = e; where[zone] = fmt ("%g Hz, %g dB, Q %g, order %d: %.2f dB at %.0f Hz", f, g, q, order, e, hz); }
+                            }
+                            for (int k = 1; k < 200; ++k)   // nothing rings above the audio band
+                                if (const double hz = 0.5 * fs * k / 200.0, e = toDb (std::abs (d.response (hz, fs))) - std::max (0.0, g); e > ring) { ring = e; ringWhere = fmt ("%g Hz, %g dB, Q %g, order %d: %.2f dB at %.0f Hz", f, g, q, order, e, hz); }
+                        }
+            std::printf ("  @%g%s: practical %s\n      to 12 kHz %s\n      above %s\n      over its gain: %s (%d designs, %d unstable)\n", fs, style == CutStyle::matched ? " matched" : "", where[0].c_str(), where[1].c_str(), where[2].c_str(), ringWhere.c_str(), designs, unstable);
+            const auto name = fmt ("steep bells @%g%s: ", fs, style == CutStyle::matched ? " matched" : "");
+            check (unstable == 0, name + "all stable");
+            check (worst[0] < 2.5, name + "up to 5 kHz follow the analog curve to 20 kHz (worst " + where[0] + ")");
+            check (worst[1] < 3.5, name + "up to 12 kHz, any gain and Q (worst " + where[1] + ")");
+            check (worst[2] < 6.0, name + "above (worst " + where[2] + ")");
+            check (ring < 13.0, name + "nothing rings past 20 kHz (worst " + ringWhere + ")");
+        }
+
+    // at 0 dB (a dynamic band at rest) nothing is left of them
+    {
+        double off = 0.0;
+        for (double f : { 20.0, 1000.0, 9000.0, 21000.0 })
+            for (int order : steep)
+            {
+                const auto d = designDigital (designAnalog (bell (f, 0.0, 2.0, order)), 48000.0);
+                for (double hz = 10.0; hz < 24000.0; hz *= 1.1) off = std::max (off, std::abs (toDb (std::abs (d.response (hz, 48000.0)))));
+            }
+        check (off < 1.0e-6, fmt ("steep bells at 0 dB pass everything as it is (off by %.1e dB)", off));
+    }
+
+    // gliding: gain, frequency, Q and the slope itself (the number of biquads) move while a sine plays. Nothing clicks: what is
+    // left once the sine and its slow changes are taken out (a steep high pass far above it) stays far down. A new slope is a
+    // step, not a sweep: it may be heard as much as a low shelf's (what = 4), no more.
+    double slopeStep = 0.0;
+    for (int what : { 0, 1, 2, 4, 3 })
+    {
+        const double fs = 48000.0;
+        std::vector<float> x (96000);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.5 * std::sin (kTwoPi * 400.0 * (double) i / fs));
+        EqCascade cascade, highPass;
+        highPass.setDesign (designDigital (EqBandSpec { EqShape::lowCut, 5000.0, 0.0, 0.7071, 16 }, fs), false);
+        bool ok = true;
+        double click = 0.0;
+        for (int start = 0, block = 0; start < 96000; start += 32, ++block)
+        {
+            const double t = start / 96000.0, u = 0.5 - 0.5 * std::cos (kTwoPi * 2.0 * t);
+            const auto spec = what == 0 ? bell (400.0, -24.0 + 48.0 * u, 1.0, 16)
+                            : what == 1 ? bell (100.0 * std::pow (20.0, u), 12.0, 1.0, 16)
+                            : what == 2 ? bell (500.0, 12.0, 0.3 * std::pow (20.0, u), 16)
+                            : what == 3 ? bell (400.0, 12.0, 1.0, steep[(block / 300) % 5])
+                                        : EqBandSpec { EqShape::lowShelf, 400.0, 12.0, 0.7071, steep[(block / 300) % 5] };
+            cascade.setDesign (designDigital (spec, fs), block > 0);
+            cascade.process (0, x.data() + start, 32);
+            cascade.advance();
+        }
+        highPass.process (0, x.data(), (int) x.size());
+        for (size_t i = 9600; i < x.size(); ++i) { ok &= std::isfinite (x[i]); click = std::max (click, (double) std::abs (x[i])); }
+        if (what == 4) { slopeStep = toDb (click); continue; }
+        const char* names[] = { "gain", "frequency", "Q", "slope" };
+        std::printf ("  moving the %s of a 96 dB/oct bell: %.1f dB above 5 kHz\n", names[what], toDb (click));
+        check (ok && toDb (click) < (what == 3 ? slopeStep + 0.5 : -100.0), fmt ("moving a steep bell's %s doesn't click (%.1f dB; a shelf's slope: %.1f dB)", names[what], toDb (click), slopeStep));
+    }
+}
+
 //==============================================================================
 void testStft()
 {
@@ -1846,6 +2022,7 @@ int main (int argc, char** argv)
         { "eqDesign", testEqDesign },
         { "eqStability", testEqStability },
         { "eqNearNyquist", testEqNearNyquist },
+        { "bellSlopes", testBellSlopes },
         { "cutsNeat", [] { testCutsNeat (st::dsp::eq::CutStyle::bilinear); } },
         { "cutsAnalog", [] { testCutsNeat (st::dsp::eq::CutStyle::analog); } },
         { "convolver", testConvolver },

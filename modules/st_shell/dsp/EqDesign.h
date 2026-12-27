@@ -16,7 +16,7 @@
         "Matched Second Order Digital Filters", 2016). Low sections use the prewarped bilinear
         transform, which is exact there and numerically better conditioned.
 
-    Shapes: bell, low/high shelf (Butterworth-style 6..120 dB/oct with resonance), low/high cut
+    Shapes: bell (12 dB/oct, or flat-top up to 120 dB/oct, see EqBandSpec::bellSlopes), low/high shelf (Butterworth-style 6..120 dB/oct with resonance), low/high cut
     (Butterworth 6..120 dB/oct with resonance), notch, band pass, tilt shelf, flat tilt
     (constant dB/oct across the spectrum, pivoting at `freq`) and all pass.
 
@@ -35,6 +35,9 @@ struct EqBandSpec
     double gainDb = 0.0;      // bell / shelves / tilts
     double q = 0.7071;        // bandwidth or resonance (0.7071 = no resonance for cuts/shelves)
     int order = 2;            // slope / 6 dB per octave, 1..20 (cuts, shelves, tilt shelf; notch/band pass/all pass cascade order/2)
+    /** Bells: false = the classic one-biquad bell, whatever the order says. true = the order counts: order 2 (and 3) is that same bell,
+        4, 6 .. 20 are flat-top bells of order / 2 biquads with steeper sides, as wide at half their gain (in dB) as the classic one. */
+    bool bellSlopes = false;
 };
 
 /** H(s) = (n2 s^2 + n1 s + n0) / (s^2 + d1 s + d0)  (second order)
@@ -94,7 +97,7 @@ namespace eq
 
     /** True if the shape uses gainDb. */
     bool hasGain (EqShape) noexcept;
-    /** True if the shape uses order (slope). */
+    /** True if the shape uses order (slope). Bells don't, unless EqBandSpec::bellSlopes is on. */
     bool hasSlope (EqShape) noexcept;
     /** True if the shape uses q. */
     bool hasQ (EqShape) noexcept;

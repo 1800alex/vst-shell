@@ -62,6 +62,35 @@ namespace
         if (order % 2 == 1)
             b.first (1.0, gb, ga);
     }
+
+    /** One root of a low-pass prototype (radius r, damping d = 2 zeta, upper half plane) taken through s -> q (s + 1/s): two roots
+        at the angle of one another's mirror image, so with the same damping, at the frequencies rho and 1 / rho (rho < 1). */
+    struct MirroredRoots { double rho, damping; };
+    MirroredRoots toBand (double r, double d, double q) noexcept
+    {
+        const std::complex<double> c (-0.5 * r * d / q, r * std::sqrt (std::max (0.0, 1.0 - 0.25 * d * d)) / q);   // s + 1/s
+        const auto root = std::sqrt (c * c - 4.0);
+        const auto s1 = 0.5 * (c + root), s2 = 0.5 * (c - root);
+        const auto far = std::norm (s1) > std::norm (s2) ? s1 : s2;   // the larger one: no cancellation
+        const double radius = std::abs (far);
+        return { 1.0 / radius, -2.0 * far.real() / radius };
+    }
+
+    /** Flat-top bell of n biquads: a Butterworth-type shelf of order n (peak gain g, 1 far away) taken from low pass to band pass.
+        Half its gain in dB lies where the classic bell of the same Q has it, and n = 1 is that bell. */
+    void bandShelfSections (Builder& b, double g, int n, double q) noexcept
+    {
+        const double ga = std::pow (g, -1.0 / (2.0 * n)), gb = 1.0 / ga;   // pole and zero radius of the prototype
+        for (int k = 1; k <= n / 2; ++k)
+        {
+            const double damp = butterworthDamping (k, n);
+            const auto p = toBand (ga, damp, q), z = toBand (gb, damp, q);
+            b.second (1.0, z.damping * z.rho, z.rho * z.rho, p.damping * p.rho, p.rho * p.rho);
+            b.second (1.0, z.damping / z.rho, 1.0 / (z.rho * z.rho), p.damping / p.rho, 1.0 / (p.rho * p.rho));
+        }
+        if (n % 2 == 1)
+            b.second (1.0, gb / q, 1.0, ga / q, 1.0);
+    }
 }
 
 bool hasGain (EqShape s) noexcept
@@ -91,6 +120,11 @@ Analog designAnalog (const EqBandSpec& spec) noexcept
     {
         case EqShape::bell:
         {
+            if (spec.bellSlopes && order >= 4)
+            {
+                bandShelfSections (b, std::pow (10.0, gainDb / 20.0), order / 2, q);
+                break;
+            }
             const double A = std::pow (10.0, gainDb / 40.0);
             b.second (1.0, A / q, 1.0, 1.0 / (A * q), 1.0);
             break;
