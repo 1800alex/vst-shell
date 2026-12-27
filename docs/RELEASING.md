@@ -33,6 +33,30 @@ After it they do nothing, and the plug-in then only loads on the macOS version o
 
 Bump `project(<Name> VERSION x.y.z)` in the plugin's `CMakeLists.txt` before releasing a new version.
 
+## The Mac installer, and signing
+
+`scripts/macos-package.sh <folder> "<product>" <version> <out.pkg>` signs the bundles in a plug-in's staging folder and packs
+them in a `.pkg` that installs into the user's own `~/Library/Audio/Plug-Ins` (no password). ST EQ's `release.sh` calls it
+between adding the licenses and zipping, and is the one to copy; the other plug-ins and the bundle don't yet.
+
+- **With Developer ID certificates** in the keychain it signs with the hardened runtime, has Apple notarise the installer and
+  staples it and the bundles, so the zip opens without a warning too. `release.sh` then uploads `<Slug>-<version>-macOS.pkg`
+  and the stable `<Slug>-macOS.pkg`, and leaves the `xattr` step out of INSTALL.txt.
+- **Without them** the bundles are ad-hoc signed as before and the installer is not signed: for tests on this Mac.
+  `release.sh` never uploads that one.
+- **With half a setup** (one certificate, or no login for Apple's notary service) it stops. `ST_SIGN=0` builds unsigned anyway.
+- Programs in a bundle's `Contents/Helpers` are signed first, with the permission to load other companies' plug-ins
+  (ST Split's scanner needs it under the hardened runtime).
+
+Once per Mac, with a membership in the Apple Developer Program:
+
+1. Keychain Access > Certificate Assistant > Request a Certificate From a Certificate Authority, "Saved to disk".
+2. On developer.apple.com > Certificates make a **Developer ID Application** and a **Developer ID Installer** certificate from
+   that request (only the account holder can), download both and double-click them. `security find-identity -v` must list both.
+   Keep a backup of them with their private key (Keychain Access > export as .p12), outside of any repo.
+3. Make an app-specific password at account.apple.com and save the login under the name the script looks for:
+   `xcrun notarytool store-credentials st-notary --apple-id <Apple ID> --team-id <team ID>` (it asks for the password).
+
 ## Windows
 
 GitHub builds and tests the Windows zip on every push ([WINDOWS.md](WINDOWS.md)). After the macOS release, add it to the
@@ -63,9 +87,8 @@ whose license goes together with the AGPL-3.0 (MIT, BSD, ISC, zlib, Apache 2.0, 
 
 ## Notes
 
-- Builds are ad-hoc signed, not notarised: users may need
-  `xattr -dr com.apple.quarantine <bundle>` (documented in INSTALL.txt and the README). Notarisation would need an
-  Apple Developer ID.
+- Released builds are ad-hoc signed, not notarised, until the certificates above exist: users may need
+  `xattr -dr com.apple.quarantine <bundle>` (documented in INSTALL.txt and the README).
 - Run the plugin's tests and `auval` before releasing.
 - `dist/` and `build-release/` are git-ignored.
 
