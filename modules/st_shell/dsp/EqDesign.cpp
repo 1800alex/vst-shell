@@ -1055,12 +1055,14 @@ Digital designDigital (const Analog& a, double sampleRate, CutStyle style) noexc
     Digital d;
     const double fs = sampleRate > 0.0 ? sampleRate : 44100.0;
     d.numSections = a.numSections;
+    d.rate = fs;
     std::array<BiquadCoeffs, kMaxSections> standard {};   // every section designed the standard way
     bool swapped = false;
     for (int i = 0; i < a.numSections; ++i)
     {
         const auto& s = a.sections[(size_t) i];
         auto& c = d.sections[(size_t) i];
+        if (s.firstOrder) d.firstOrder |= 1u << i;
         int same = -1;   // an identical section earlier in the band: same design
         for (int k = 0; k < i && same < 0; ++k)
             if (sameSection (a.sections[(size_t) k], s)) same = k;
@@ -1106,53 +1108,138 @@ Digital designDigital (const Analog& a, double sampleRate, CutStyle style) noexc
 } // namespace eq
 
 //==============================================================================
+/** Copies the sections in use only: dynamic bands get a new design every 32 samples. */
+static void copyDesign (eq::Digital& to, const eq::Digital& from) noexcept
+{
+    std::copy_n (from.sections.begin(), from.numSections, to.sections.begin());
+    to.numSections = from.numSections;
+    to.firstOrder = from.firstOrder;
+    to.rate = from.rate;
+}
+
 void EqCascade::reset() noexcept
 {
+    stopFade();
     for (auto& s : state) s = { 0.0, 0.0 };
 }
 
 void EqCascade::setDesign (const eq::Digital& d, bool glide) noexcept
 {
-    plansDirty = true;
-    steadyBlocks = 0;
-    if (d.numSections != target.numSections)
+    if (glide && fading && (hasWaiting || ! d.matches (target)))
     {
-        if (! glide)
-        {
-            reset();
-            current = target = d;
-            ramping = false;
-            return;
-        }
-        // Gliding into a design with a different section count (e.g. the near-Nyquist correction section comes
-        // or goes while a cut is swept): pad the shorter one with pass-through sections (whose state is zero
-        // and exact) instead of resetting, which would click.
-        if (ramping) current = target;
-        eq::Digital next = d;
-        const int n = std::max (d.numSections, current.numSections);
-        for (int i = next.numSections; i < n; ++i) next.sections[(size_t) i] = BiquadCoeffs {};
-        for (int i = current.numSections; i < n; ++i)
-        {
-            current.sections[(size_t) i] = BiquadCoeffs {};
-            for (int ch = 0; ch < kMaxChannels; ++ch) state[(size_t) (i * kMaxChannels + ch)] = { 0.0, 0.0 };
-        }
-        next.numSections = current.numSections = n;
-        target = next;
-        ramping = true;
+        // once one waits, the new filter has been left behind: whatever comes is too far for a glide
+        waiting = d;
+        hasWaiting = true;
         return;
     }
+    if (glide && ! d.matches (target))
+    {
+        if (target.numSections > 0)
+        {
+            startFade (d);
+            return;
+        }
+        // from nothing (never designed): glides from pass-through sections, whose state is zero and exact
+        reset();
+        target.sections.fill (BiquadCoeffs {});
+        current = target;
+        ramping = false;
+    }
 
+    plansDirty = true;
+    steadyBlocks = 0;
+    hasWaiting = false;
     if (glide)
     {
-        if (ramping) current = target;   // previous ramp never ran: start from where we would have ended
-        target = d;
+        if (ramping) copyDesign (current, target);   // previous ramp never ran: start from where we would have ended
+        copyDesign (target, d);
         ramping = true;
     }
     else
     {
+        fading = false;
+        if (d.numSections != target.numSections) reset();
         current = target = d;
         ramping = false;
     }
+}
+
+/** The filter heard so far moves aside with its state, the new one starts from silence, unheard. */
+void EqCascade::startFade (const eq::Digital& d) noexcept
+{
+    leaving = target;
+    leavingState = state;
+    for (auto& s : state) s = { 0.0, 0.0 };
+    current = target = d;
+    ramping = false;
+    plansDirty = true;
+    steadyBlocks = 0;
+
+    // Until the slowest pole has forgotten the start (0.1 % left), within limits: a very low, resonant filter swings longer
+    // than anyone wants to wait, and what is left of that fades in with it (slow, no click).
+    double radius = 0.0;
+    for (int i = 0; i < d.numSections; ++i)
+    {
+        const auto& c = d.sections[(size_t) i];
+        const double disc = c.a1 * c.a1 - 4.0 * c.a2;
+        radius = std::max (radius, disc < 0.0 ? std::sqrt (c.a2) : 0.5 * (std::abs (c.a1) + std::sqrt (disc)));
+    }
+    const double settled = radius < 1.0e-6 ? 0.0 : radius < 1.0 ? std::log (0.001) / std::log (radius) : 1.0e9;
+    settleLength = (int) std::clamp (settled, 0.005 * d.rate, 0.1 * d.rate);
+    fadeLength = std::max (1, (int) (0.01 * d.rate));
+    fadePos = blockLength = 0;
+    fading = true;
+    hasWaiting = false;
+}
+
+void EqCascade::stopFade() noexcept
+{
+    if (! fading) return;
+    if (hasWaiting) current = target = waiting;
+    fading = hasWaiting = ramping = false;
+    plansDirty = true;
+}
+
+/** Both filters, and the way from the one to the other. */
+void EqCascade::processFade (int ch, float* data, int n) noexcept
+{
+    constexpr int kChunk = 64;
+    double from[kChunk], to[kChunk];
+    const double inv = 1.0 / (double) n;
+    auto run = [] (const BiquadCoeffs& c, const BiquadCoeffs& t, double step, double u, std::array<double, 2>& z, double* x, int m) noexcept
+    {
+        const double db0 = (t.b0 - c.b0) * step, db1 = (t.b1 - c.b1) * step, db2 = (t.b2 - c.b2) * step;
+        const double da1 = (t.a1 - c.a1) * step, da2 = (t.a2 - c.a2) * step;
+        double b0 = c.b0 + db0 * u, b1 = c.b1 + db1 * u, b2 = c.b2 + db2 * u, a1 = c.a1 + da1 * u, a2 = c.a2 + da2 * u;
+        double z1 = z[0], z2 = z[1];
+        for (int i = 0; i < m; ++i)
+        {
+            b0 += db0; b1 += db1; b2 += db2; a1 += da1; a2 += da2;
+            const double in = x[i], out = b0 * in + z1;
+            z1 = b1 * in - a1 * out + z2;
+            z2 = b2 * in - a2 * out;
+            x[i] = out;
+        }
+        z = { flushDenormal (z1), flushDenormal (z2) };
+    };
+
+    for (int off = 0; off < n; off += kChunk)
+    {
+        const int m = std::min (kChunk, n - off);
+        for (int i = 0; i < m; ++i) from[i] = to[i] = (double) data[off + i];
+        for (int s = 0; s < leaving.numSections; ++s)
+            run (leaving.sections[(size_t) s], leaving.sections[(size_t) s], 0.0, 0.0, leavingState[(size_t) (s * kMaxChannels + ch)], from, m);
+        for (int s = 0; s < target.numSections; ++s)
+            run (ramping ? current.sections[(size_t) s] : target.sections[(size_t) s], target.sections[(size_t) s], inv, (double) off, state[(size_t) (s * kMaxChannels + ch)], to, m);
+        for (int i = 0; i < m; ++i)
+        {
+            // level, slope and bend are all 0 at both ends: nothing of the fade itself is heard
+            const double t = std::clamp ((double) (fadePos + off + i + 1 - settleLength) / (double) fadeLength, 0.0, 1.0);
+            const double g = t * t * t * (t * (6.0 * t - 15.0) + 10.0);
+            data[off + i] = (float) (from[i] + g * (to[i] - from[i]));
+        }
+    }
+    blockLength = n;
 }
 
 void EqCascade::ensurePlans() noexcept
@@ -1175,7 +1262,7 @@ void EqCascade::ensurePlans() noexcept
 
 bool EqCascade::isIdentity (int numChannels) noexcept
 {
-    if (ramping) return false;
+    if (isGliding()) return false;
     const int ns = target.numSections;
     if (ns == 0) return true;
     ensurePlans();
@@ -1196,7 +1283,9 @@ bool EqCascade::isIdentity (int numChannels) noexcept
 void EqCascade::process (int ch, float* data, int n) noexcept
 {
     const int ns = target.numSections;
-    if (ns == 0 || n <= 0) return;
+    if (n <= 0) return;
+    if (fading) { processFade (ch, data, n); return; }
+    if (ns == 0) return;
 
     if (! ramping)
     {
@@ -1259,7 +1348,9 @@ void EqCascade::process (int ch, float* data, int n) noexcept
 void EqCascade::process (float* left, float* right, int n) noexcept
 {
     const int ns = target.numSections;
-    if (ns == 0 || n <= 0) return;
+    if (n <= 0) return;
+    if (fading) { processFade (0, left, n); processFade (1, right, n); return; }
+    if (ns == 0) return;
 
     if (! ramping)
     {
@@ -1467,8 +1558,18 @@ void EqCascade::advance() noexcept
 {
     if (ramping)
     {
-        current = target;
+        copyDesign (current, target);
         ramping = false;
+    }
+    if (fading)
+    {
+        fadePos += blockLength;
+        blockLength = 0;
+        if (fadePos >= settleLength + fadeLength)
+        {
+            fading = false;
+            if (hasWaiting) startFade (waiting);
+        }
     }
 }
 

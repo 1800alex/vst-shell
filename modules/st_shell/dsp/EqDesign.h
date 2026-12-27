@@ -72,8 +72,13 @@ namespace eq
     {
         std::array<BiquadCoeffs, kMaxSections> sections {};
         int numSections = 0;
+        unsigned firstOrder = 0;       // bit i: section i is a first-order one
+        double rate = 48000.0;         // the sample rate it was designed for
 
         std::complex<double> response (double hz, double sampleRate) const noexcept;
+        /** True if the sections correspond one to one (another frequency, gain or Q, not another slope): the coefficients of
+            one design can glide to those of the other. */
+        bool matches (const Digital& o) const noexcept { return numSections == o.numSections && firstOrder == o.firstOrder; }
     };
 
     /** Analog prototype of a band. */
@@ -106,7 +111,10 @@ namespace eq
 //==============================================================================
 /** Cascade of up to eq::kMaxSections biquads (transposed DF-II, double state) for one EQ band,
     with per-sample linear coefficient interpolation when the design changes (zipper free under
-    automation and dynamic gain). Up to kMaxFilterChannels channels.  */
+    automation and dynamic gain). A design with other sections (another slope) can't be reached that way: on the way the
+    coefficients are filters nobody asked for (a high cut from 96 to 12 dB/oct boosts its corner by 14 dB), and sections that
+    go still hold sound. It is cross-faded to instead: the new filter first runs unheard until it has settled, then takes over.
+    No latency, no allocation; both filters run for that moment only. Up to kMaxFilterChannels channels.  */
 class EqCascade
 {
 public:
@@ -116,7 +124,10 @@ public:
 
     /** Sets new coefficients. With `glide`, coefficients move linearly from the current design to
         this one across the next block (process() calls up to the following advance()), otherwise
-        they jump. If the number of sections changes the state is reset (no glide possible). */
+        they jump. With `glide` and other sections than before (Digital::matches) it cross-fades, over 15 to 110 ms (the lower
+        and the more resonant the filter, the longer). Designs that arrive meanwhile: the new filter glides to them as long as
+        they match it; from the first that doesn't, the latest waits for its own cross-fade right after this one.
+        Without `glide`, other sections reset the state. */
     void setDesign (const eq::Digital&, bool glide) noexcept;
 
     /** Processes channel `ch` in place. All channels processed in one block must share numSamples;
@@ -131,8 +142,8 @@ public:
 
     int getNumSections() const noexcept { return target.numSections; }
     const eq::Digital& getDesign() const noexcept { return target; }
-    /** True while a new design is still to be glided to. */
-    bool isGliding() const noexcept { return ramping; }
+    /** True while a new design is still to be glided or cross-faded to: process() and advance() have to go on being called. */
+    bool isGliding() const noexcept { return ramping || fading; }
     /** True when the cascade is settled and passes audio through identically (0 dB / all-unity sections with zero state). */
     bool isIdentity (int numChannels) noexcept;
 
@@ -143,14 +154,25 @@ public:
     int collectMonoSections (int ch, MonoSection* out, int maxOut) noexcept;
 
 private:
+    using State = std::array<std::array<double, 2>, eq::kMaxSections * kMaxChannels>;
+
     void ensurePlans() noexcept;
+    void startFade (const eq::Digital&) noexcept;
+    void stopFade() noexcept;
+    void processFade (int ch, float* data, int numSamples) noexcept;
     eq::Digital current, target;
-    bool ramping = false, plansDirty = true;
+    bool ramping = false, plansDirty = true, fading = false;
     int steadyBlocks = 0;
     std::array<BlockSectionPlan, eq::kMaxSections> plans {};
     std::array<bool, eq::kMaxSections> identity {};
     std::array<bool, eq::kMaxSections> unity {};
-    std::array<std::array<double, 2>, eq::kMaxSections * kMaxChannels> state {};
+    State state {};
+
+    // while cross-fading: the filter that is still heard, and a design with yet other sections that waits for its turn
+    eq::Digital leaving, waiting;
+    State leavingState {};
+    bool hasWaiting = false;
+    int fadePos = 0, settleLength = 0, fadeLength = 1, blockLength = 0;
 };
 
 } // namespace st::dsp

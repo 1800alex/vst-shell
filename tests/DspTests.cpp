@@ -1357,10 +1357,8 @@ void testBellSlopes()
     }
 
     // gliding: gain, frequency, Q and the slope itself (the number of biquads) move while a sine plays. Nothing clicks: what is
-    // left once the sine and its slow changes are taken out (a steep high pass far above it) stays far down. A new slope is a
-    // step, not a sweep: it may be heard as much as a low shelf's (what = 4), no more.
-    double slopeStep = 0.0;
-    for (int what : { 0, 1, 2, 4, 3 })
+    // left once the sine and its slow changes are taken out (a steep high pass far above it) stays far down.
+    for (int what : { 0, 1, 2, 3 })
     {
         const double fs = 48000.0;
         std::vector<float> x (96000);
@@ -1375,18 +1373,215 @@ void testBellSlopes()
             const auto spec = what == 0 ? bell (400.0, -24.0 + 48.0 * u, 1.0, 16)
                             : what == 1 ? bell (100.0 * std::pow (20.0, u), 12.0, 1.0, 16)
                             : what == 2 ? bell (500.0, 12.0, 0.3 * std::pow (20.0, u), 16)
-                            : what == 3 ? bell (400.0, 12.0, 1.0, steep[(block / 300) % 5])
-                                        : EqBandSpec { EqShape::lowShelf, 400.0, 12.0, 0.7071, steep[(block / 300) % 5] };
+                                        : bell (400.0, 12.0, 1.0, steep[(block / 300) % 5]);
             cascade.setDesign (designDigital (spec, fs), block > 0);
             cascade.process (0, x.data() + start, 32);
             cascade.advance();
         }
         highPass.process (0, x.data(), (int) x.size());
         for (size_t i = 9600; i < x.size(); ++i) { ok &= std::isfinite (x[i]); click = std::max (click, (double) std::abs (x[i])); }
-        if (what == 4) { slopeStep = toDb (click); continue; }
         const char* names[] = { "gain", "frequency", "Q", "slope" };
         std::printf ("  moving the %s of a 96 dB/oct bell: %.1f dB above 5 kHz\n", names[what], toDb (click));
-        check (ok && toDb (click) < (what == 3 ? slopeStep + 0.5 : -100.0), fmt ("moving a steep bell's %s doesn't click (%.1f dB; a shelf's slope: %.1f dB)", names[what], toDb (click), slopeStep));
+        check (ok && toDb (click) < -100.0, fmt ("moving a steep bell's %s doesn't click (%.1f dB)", names[what], toDb (click)));
+    }
+}
+
+/** Another slope while audio plays (cuts, shelves, bells; up and down): a short, clean change from the one sound to the other.
+    Measured against two filters that have had either slope all along: on the way the output never gets louder than the louder of
+    the two, sines leave nothing far above them, and after a moment it is the new filter's sound. Regression: the coefficients
+    used to glide there within one block, sections that came or went to and from pass-through. That popped (a high cut at 400 Hz
+    from 96 to 12 dB/oct under a sine of 400 Hz: +19 dB above 5 kHz, 31 dB louder than either filter), however slow the glide,
+    and as much from 18 to 24 dB/oct, where a section changes its order. */
+struct SlopeChange { double click = 0.0, over = 0.0, left = 0.0; };
+SlopeChange changeSlope (const st::dsp::EqBandSpec& from, const st::dsp::EqBandSpec& to, std::initializer_list<double> tones, double fs, int block)
+{
+    using namespace st::dsp;
+    using namespace st::dsp::eq;
+    const int before = (int) (0.05 * fs), change = ((int) (0.5 * fs) / block) * block, total = change + (int) (0.9 * fs);
+    std::vector<float> x ((size_t) total);
+    for (double hz : tones)
+        for (int i = 0; i < total; ++i) x[(size_t) i] += (float) (0.5 / (double) tones.size() * std::sin (kTwoPi * hz * i / fs));
+    auto a = x, b = x, y = x;
+    const auto da = designDigital (from, fs, CutStyle::analog), db = designDigital (to, fs, CutStyle::analog);
+    EqCascade ca, cb, cy, high;
+    ca.setDesign (da, false); cb.setDesign (db, false); cy.setDesign (da, false);
+    ca.process (0, a.data(), total);
+    cb.process (0, b.data(), total);
+    for (int pos = 0; pos < total; pos += block)
+    {
+        if (pos == change) cy.setDesign (db, true);
+        cy.process (0, y.data() + pos, std::min (block, total - pos));
+        cy.advance();
+    }
+    auto peak = [] (const std::vector<float>& v, int start, int end)
+    {
+        double p = 0.0;
+        for (int i = start; i < end; ++i) p = std::isfinite (v[(size_t) i]) ? std::max (p, (double) std::abs (v[(size_t) i])) : 1.0e9;
+        return p;
+    };
+    SlopeChange r;
+    const int end = change + (int) (0.5 * fs);
+    r.over = toDb (peak (y, change - before, end)) - toDb (std::max ({ peak (a, change - before, end), peak (b, change - before, end), 1.0e-3 }));
+    for (int i = end; i < total; ++i) r.left = std::max (r.left, (double) std::abs (y[(size_t) i] - b[(size_t) i]));
+    r.left = cy.isGliding() ? 1.0e9 : toDb (r.left);
+    high.setDesign (designDigital (EqBandSpec { EqShape::lowCut, 5000.0, 0.0, 0.7071, 16 }, fs), false);
+    high.process (0, y.data(), total);
+    r.click = toDb (peak (y, change - before, total));
+    return r;
+}
+
+void testSlopeChanges()
+{
+    using namespace st::dsp;
+    using namespace st::dsp::eq;
+    std::printf ("\n[Slope changes]\n");
+    struct Kind { const char* name; EqShape shape; double gain; };
+    const Kind kinds[] = { { "low cut", EqShape::lowCut, 0.0 }, { "high cut", EqShape::highCut, 0.0 }, { "low shelf +12", EqShape::lowShelf, 12.0 }, { "low shelf -12", EqShape::lowShelf, -12.0 },
+                           { "high shelf +12", EqShape::highShelf, 12.0 }, { "bell +12", EqShape::bell, 12.0 }, { "bell -12", EqShape::bell, -12.0 } };
+    const int orders[] = { 1, 2, 3, 4, 6, 8, 12, 16 };
+    auto band = [] (const Kind& k, double hz, double q, int order) { EqBandSpec s { k.shape, hz, k.gain, q, order }; s.bellSlopes = true; return s; };
+
+    for (const auto& k : kinds)
+    {
+        SlopeChange worst { -300.0, -300.0, -300.0 };
+        double swing = -300.0;   // a low, steep resonance (40 Hz, Q 3) swings for a second whatever is done: slowly, and not by much
+        std::string where[3], swings;
+        int count = 0;
+        for (double hz : { 40.0, 400.0, 5000.0 })
+            for (int from : orders)
+                for (int to : orders)
+                {
+                    if (from == to) continue;
+                    // in turn: a sine where the filter works (at most 400 Hz, to hear clicks above) or a chord, plain or resonant, ..
+                    const bool chord = count % 2 != 0;
+                    const double q = count % 3 == 2 ? 3.0 : 0.7071, fs = count % 5 == 4 ? 96000.0 : 48000.0;
+                    const auto r = chord ? changeSlope (band (k, hz, q, from), band (k, hz, q, to), { 35.0, 110.0, 400.0, 1500.0 }, fs, count % 7 == 6 ? 512 : 32)
+                                         : changeSlope (band (k, hz, q, from), band (k, hz, q, to), { std::min (hz, 400.0) }, fs, count % 7 == 6 ? 512 : 32);
+                    ++count;
+                    const auto what = fmt ("%.0f Hz, Q %.1f, %d to %d dB/oct%s", hz, q, 6 * from, 6 * to, chord ? ", chord" : "");
+                    if (r.click > worst.click) { worst.click = r.click; where[0] = what; }
+                    if (hz < 100.0 && q > 1.0)
+                    {
+                        if (r.over > swing) { swing = r.over; swings = what; }
+                        continue;
+                    }
+                    if (r.over > worst.over)   { worst.over = r.over;   where[1] = what; }
+                    if (r.left > worst.left)   { worst.left = r.left;   where[2] = what; }
+                }
+        std::printf ("  %-14s click %.1f dB (%s)\n                 over either slope %.2f dB (%s), a low resonance %.2f dB (%s)\n                 left after 0.5 s %.1f dB (%s)\n",
+                     k.name, worst.click, where[0].c_str(), worst.over, where[1].c_str(), swing, swings.c_str(), worst.left, where[2].c_str());
+        check (worst.click < -100.0, fmt ("%s: another slope doesn't pop (%.1f dB above 5 kHz, ", k.name, worst.click) + where[0] + ")");
+        check (worst.over < 1.0, fmt ("%s: on the way to another slope never louder than either (%.2f dB, ", k.name, worst.over) + where[1] + ")");
+        check (swing < 6.0, fmt ("%s: a low resonance swings in calmly (%.2f dB over either slope, ", k.name, swing) + swings + ")");
+        check (worst.left < -60.0, fmt ("%s: soon it is the new slope's sound (%.1f dB, ", k.name, worst.left) + where[2] + ")");
+    }
+
+    // slopes in quick succession (a wheel, automation) while frequency and gain move as well; both channels as one by one
+    const double fs = 48000.0;
+    for (const auto& k : kinds)
+    {
+        const int total = 96000;
+        std::vector<float> l ((size_t) total), r, m;
+        for (int i = 0; i < total; ++i) l[(size_t) i] = (float) (0.5 * std::sin (kTwoPi * 300.0 * i / fs));
+        m = r = l;
+        auto x = l;   // the same moves without another slope
+        EqCascade stereo, mono, plain, high, high2;
+        Digital d;
+        for (int pos = 0; pos < total; pos += 32)
+        {
+            if (pos < 72000)
+            {
+                const double u = 0.5 - 0.5 * std::cos (kTwoPi * pos / 24000.0);
+                auto s = band (k, 200.0 * std::pow (4.0, u), 0.7071, orders[(pos / 32 / 9 * 5) % 8]);   // another one every 6 ms
+                s.gainDb *= u;
+                d = designDigital (s, fs, CutStyle::analog);
+                stereo.setDesign (d, pos > 0);
+                mono.setDesign (d, pos > 0);
+                s.order = 4;
+                plain.setDesign (designDigital (s, fs, CutStyle::analog), pos > 0);
+            }
+            plain.process (0, x.data() + pos, 32);
+            plain.advance();
+            stereo.process (l.data() + pos, r.data() + pos, 32);
+            mono.process (0, m.data() + pos, 32);
+            stereo.advance();
+            mono.advance();
+        }
+        double apart = 0.0, click = 0.0, loud = 0.0;
+        for (int i = 0; i < total; ++i)
+        {
+            apart = std::max ({ apart, (double) std::abs (l[(size_t) i] - m[(size_t) i]), (double) std::abs (r[(size_t) i] - m[(size_t) i]) });
+            loud = std::max (loud, (double) std::abs (l[(size_t) i]));
+        }
+        high.setDesign (designDigital (EqBandSpec { EqShape::lowCut, 5000.0, 0.0, 0.7071, 16 }, fs), false);
+        high.process (0, l.data(), total);
+        high2.setDesign (high.getDesign(), false);
+        high2.process (0, x.data(), total);
+        double usual = 0.0;
+        for (int i = 4800; i < total; ++i) usual = std::max (usual, (double) std::abs (x[(size_t) i]));
+        for (int i = 4800; i < total; ++i) click = std::isfinite (l[(size_t) i]) ? std::max (click, (double) std::abs (l[(size_t) i])) : 1.0e9;
+        check (toDb (click) < -100.0 && loud < 0.5 * dbToGain ((float) std::max (0.0, k.gain) + 3.0f), fmt ("%s: slope after slope, all moving: clean (%.1f dB above 5 kHz, %.1f with one slope, peak %.2f)", k.name, toDb (click), toDb (usual), loud));
+        std::printf ("  %-14s slope after slope, all moving: %.1f dB above 5 kHz (one slope: %.1f)\n", k.name, toDb (click), toDb (usual));
+        check (apart < 1.0e-6, fmt ("%s: both channels at once sound as one by one (%.1e)", k.name, apart));
+        check (! stereo.isGliding() && stereo.getNumSections() == d.numSections && stereo.getDesign().matches (d), fmt ("%s: the last slope is the one that stays", k.name));
+    }
+
+    // a reset on the way ends it: the latest design, from silence
+    {
+        EqCascade c, fresh;
+        auto design = [&] (int order) { return designDigital (EqBandSpec { EqShape::highCut, 400.0, 0.0, 0.7071, order }, fs); };
+        std::vector<float> x (64, 0.5f), y (64, 0.5f);
+        c.setDesign (design (16), false);
+        c.setDesign (design (2), true);
+        c.process (0, x.data(), 64);
+        c.advance();
+        c.setDesign (design (8), true);
+        c.reset();
+        fresh.setDesign (design (8), false);
+        std::fill (x.begin(), x.end(), 0.5f);
+        c.process (0, x.data(), 64);
+        fresh.process (0, y.data(), 64);
+        check (! c.isGliding() && x == y, "a reset during a slope change leaves the latest slope, settled");
+    }
+
+    // the same slope (automation, dynamic bands): every coefficient moves in a line across the block, as it always has
+    for (const auto& k : kinds)
+    {
+        const int order = 3;
+        auto at = [&] (int block) { auto s = band (k, 300.0 + 20.0 * block, 1.0, k.shape == EqShape::bell ? 8 : order); s.gainDb *= std::cos (0.1 * block); return designDigital (s, fs, CutStyle::analog); };
+        std::vector<float> x (3200);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (0.5 * std::sin (kTwoPi * 440.0 * (double) i / fs));
+        auto y = x;
+        EqCascade c;
+        auto was = at (0);
+        c.setDesign (was, false);
+        std::array<std::array<double, 2>, kMaxSections> z {};
+        double off = 0.0;
+        for (int block = 1; block <= 100; ++block)
+        {
+            const auto now = at (block);
+            float* o = y.data() + (block - 1) * 32;
+            float* e = x.data() + (block - 1) * 32;
+            c.setDesign (now, true);
+            c.process (0, o, 32);
+            c.advance();
+            for (int s = 0; s < now.numSections; ++s)
+            {
+                const auto& f = was.sections[(size_t) s];
+                const auto& t = now.sections[(size_t) s];
+                auto& st = z[(size_t) s];
+                for (int i = 0; i < 32; ++i)
+                {
+                    const double u = (i + 1) / 32.0, in = e[i], out = (f.b0 + u * (t.b0 - f.b0)) * in + st[0];
+                    st[0] = (f.b1 + u * (t.b1 - f.b1)) * in - (f.a1 + u * (t.a1 - f.a1)) * out + st[1];
+                    st[1] = (f.b2 + u * (t.b2 - f.b2)) * in - (f.a2 + u * (t.a2 - f.a2)) * out;
+                    e[i] = (float) out;
+                }
+            }
+            for (int i = 0; i < 32; ++i) off = std::max (off, (double) std::abs (o[i] - e[i]));
+            was = now;
+        }
+        check (off < 1.0e-6, fmt ("%s: the same slope glides from block to block (off by %.1e)", k.name, off));
     }
 }
 
@@ -2023,6 +2218,7 @@ int main (int argc, char** argv)
         { "eqStability", testEqStability },
         { "eqNearNyquist", testEqNearNyquist },
         { "bellSlopes", testBellSlopes },
+        { "slopeChanges", testSlopeChanges },
         { "cutsNeat", [] { testCutsNeat (st::dsp::eq::CutStyle::bilinear); } },
         { "cutsAnalog", [] { testCutsNeat (st::dsp::eq::CutStyle::analog); } },
         { "convolver", testConvolver },
