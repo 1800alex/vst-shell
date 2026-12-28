@@ -78,7 +78,7 @@ juce::String encode (const Content& c)
 {
     juce::MemoryOutputStream s;
     s << "med1|" << (juce::int64) c.length << "|";
-    for (const auto& n : c.notes) s << (juce::int64) n.start << "," << (juce::int64) n.length << "," << n.pitch << "," << n.velocity << "," << n.channel << "," << (n.muted ? 1 : 0) << ";";
+    for (const auto& n : c.notes) s << (juce::int64) n.start << "," << (juce::int64) n.length << "," << n.pitch << "," << n.velocity << "," << n.channel << "," << (n.muted ? 1 : 0) << (n.tag > 0 ? "," + juce::String (n.tag) : juce::String()) << ";";
     s << "|";
     for (const auto& p : c.points) s << (juce::int64) p.at << "," << p.controller << "," << p.value << "," << p.channel << ";";
     return s.toString();
@@ -90,7 +90,7 @@ std::optional<Content> decode (const juce::String& text)
     if (parts.size() != 4 || parts[0] != "med1") return {};
     constexpr Tick most = Tick (1) << 40;
     bool good = true;
-    const auto rows = [&] (const juce::String& s, int fields)
+    const auto rows = [&] (const juce::String& s, int fields, int optional = 0)
     {
         std::vector<std::vector<Tick>> all;
         for (const auto& row : juce::StringArray::fromTokens (s, ";", {}))
@@ -103,18 +103,19 @@ std::optional<Content> decode (const juce::String& text)
                 v.push_back (f.getLargeIntValue());
                 good = good && v.back() <= most;
             }
-            good = good && (int) v.size() == fields;
+            good = good && (int) v.size() >= fields && (int) v.size() <= fields + optional;
+            v.resize ((std::size_t) (fields + optional));
             if (! good) return all;
             all.push_back (std::move (v));
         }
         return all;
     };
     Content c;
-    const auto length = rows (parts[1], 1), notes = rows (parts[2], 6), points = rows (parts[3], 4);
+    const auto length = rows (parts[1], 1), notes = rows (parts[2], 6, 1), points = rows (parts[3], 4);
     if (! good || length.size() != 1) return {};
     c.length = length[0][0];
     const auto small = [] (Tick v) { return (int) std::min<Tick> (v, 1 << 20); };
-    for (const auto& n : notes) c.notes.push_back ({ 0, n[0], n[1], small (n[2]), small (n[3]), small (n[4]), n[5] != 0 });
+    for (const auto& n : notes) c.notes.push_back ({ 0, n[0], n[1], small (n[2]), small (n[3]), small (n[4]), n[5] != 0, small (n[6]) });
     for (const auto& p : points) c.points.push_back ({ 0, p[0], small (p[1]), small (p[2]), small (p[3]) });
     Id last = 0;
     normalise (c, last);

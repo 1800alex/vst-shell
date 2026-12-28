@@ -26,6 +26,9 @@ struct Theme
     float shine = 0.35f;                                // 0..1: gloss on notes and keys
     float depth = 0.5f;                                 // 0..1: shadows
 
+    /** A stripe on notes with a tag: the first is for tag 1. A tag without a colour isn't shown. */
+    std::vector<juce::Colour> tags;
+
     /** Fonts by size and weight. Empty: the system's sans serif. */
     std::function<juce::Font (float height, bool bold)> font;
     juce::Font makeFont (float height, bool bold = false) const;

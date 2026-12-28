@@ -1,0 +1,16 @@
+{
+  "name": "footswitch",
+  "scale": 2.0,
+  "type": "button",
+  "radius": 0.4148148148148148,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "footswitch.png",
+      "width": 216,
+      "height": 216,
+      "frames": 2,
+      "cols": 1
+    }
+  }
+}

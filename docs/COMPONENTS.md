@@ -188,6 +188,11 @@ and menu items. Never write a Mac key name in a string. More in [WINDOWS.md](WIN
 | `st::rendered_ui` (`rui::`) | `Knob`, `Fader` (`juce::Slider`), `Button` (`juce::Button`), `Led`, `BarMeter`, `Digits`, `VuMeter`, `GlassDisplay`, `Panel` from Blender renders. `st_add_rendered_kit (target ITEMS ...)` ships the pictures. RENDERED_UI.md |
 | `st::midi_editor` (`med::`) | `PianoRoll` on a `Clip`, `Theme`, `Look`, `Player`. MIDI_EDITOR.md |
 | `st::edit_history` (`edit::`) | `History`, `Group`, `assign`, `juceRecorder (undoManager)`. EDIT_HISTORY.md |
+| `st::pedal_ui` (`ped::`) | `Board` (a window of pedals), `Look`, `paint::`, `LevelMeter`, `chain::` (orders). PEDAL_UI.md |
+| `st::midi_learn` (`learn::`) | `MidiLearn` for a processor's parameters, `Bindings` without JUCE. MIDI_LEARN.md |
+| `st::curve_editor` (`crv::`) | `CurveEditor`, `Curve` without JUCE. CURVE_EDITOR.md |
+
+Without the shell: `include (<vst-shell>/cmake/OptionalModules.cmake)` after JUCE defines all of them.
 
 ## Adding a component
 

@@ -35,13 +35,18 @@ Reference plugin: [ST Sat](https://github.com/davidstokarski/st-sat). Also built
 
 ## Optional modules
 
-Linked only by plug-ins that ask for them, and independent of `st_shell`. [`examples/RenderedGallery`](examples/RenderedGallery) shows all three.
+Linked only by plug-ins that ask for them, and independent of `st_shell`. [`examples/RenderedGallery`](examples/RenderedGallery) shows the first three.
 
 | Module | Contents |
 |---|---|
-| `st::rendered_ui` | 28 controls, lamps, meters, displays and panels rendered in Blender, lit in any colour: `st_add_rendered_kit (STThing ITEMS knob_brass vu_meter)` |
+| `st::rendered_ui` | 29 controls, lamps, meters, displays and panels rendered in Blender, lit in any colour: `st_add_rendered_kit (STThing ITEMS knob_brass vu_meter)` |
 | `st::midi_editor` | piano roll with controller lanes, five themes and more from JSON, MIDI files, a player for the audio thread |
 | `st::edit_history` | undo / redo with groups, merging and limits; one header, standard library only |
+| `st::pedal_ui` | a window of stomp boxes: knobs, footswitches, lamps, level meters, and pedals to put into another order |
+| `st::midi_learn` | MIDI controllers for parameters: learn, forget, save, a menu |
+| `st::curve_editor` | a curve drawn with the mouse, for automation and shapers |
+
+Projects with a JUCE of their own (8 or 9) and without the shell: `include (<vst-shell>/cmake/OptionalModules.cmake)`.
 
 ![Rendered controls](docs/images/gallery-vintage.png)
 
@@ -77,7 +82,7 @@ cmake --build build-tests
 ./build-tests/tests/StModTests_artefacts/Release/StModTests
 ./build-tests/tests/StShellTests_artefacts/Release/StShellTests
 ./build-tests/tests/StReverbTests_artefacts/Release/StReverbTests --quick
-for t in StModelTests StEditorTests StKitTests; do ./build-tests/tests/modules/${t}_artefacts/Release/$t; done
+for t in StModelTests StEditorTests StKitTests StPedalTests; do ./build-tests/tests/modules/${t}_artefacts/Release/$t; done
 ```
 
 ## License

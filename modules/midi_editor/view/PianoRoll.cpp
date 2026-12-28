@@ -72,11 +72,17 @@ public:
             if (right < clip.getX() || row < 0 || y > clip.getBottom() || y + h < clip.getY()) continue;
             shown.push_back ({ { x, y, juce::jmax (3.0f, right - x), h },
                                { n.pitch, n.velocity, roll.desk.isSelected (n.id), n.id == hovered, n.muted, isBlackKey (n.pitch),
-                                 right - x > 24.0f && h >= 11.0f ? roll.labelFor (n.pitch) : juce::String() } });
+                                 right - x > 24.0f && h >= 11.0f ? roll.labelFor (n.pitch) : juce::String(), n.tag } });
         }
         if (roll.look->theme.glow > 0.0f) for (const auto& s : shown) roll.look->drawNoteGlow (g, s.box, s.state);
         for (const bool selected : { false, true })                 // the selected ones on top
-            for (const auto& s : shown) if (s.state.selected == selected) roll.look->drawNote (g, s.box, s.state);
+            for (const auto& s : shown)
+            {
+                if (s.state.selected != selected) continue;
+                roll.look->drawNote (g, s.box, s.state);
+                const auto& tags = roll.look->theme.tags;
+                if (s.state.tag > 0 && s.state.tag <= (int) tags.size()) roll.look->drawTag (g, s.box, s.state, tags[(std::size_t) s.state.tag - 1]);
+            }
 
         if (const auto end = v.x ((double) c.length); end < (double) getWidth())
         {
@@ -107,6 +113,8 @@ public:
     {
         roll.grabKeyboardFocus();
         if (e.mods.isMiddleButtonDown()) { pan = std::pair (roll.desk.view.left, roll.desk.view.top); return; }
+        taken = roll.onNotePress && roll.onNotePress (e, roll.mouse.noteAt (e.position.x, e.position.y));
+        if (taken) { repaint(); return; }
         roll.mouse.down (roll.pointer (e));
         beginDragAutoRepeat (30);                                   // goes on scrolling while the mouse rests outside
         after (e);
@@ -122,7 +130,7 @@ public:
             roll.refresh();
             return;
         }
-        if (! roll.mouse.isActive()) return;
+        if (taken || ! roll.mouse.isActive()) return;
         const auto beyond = [] (float p, int size) { return p < 0.0f ? p : p > (float) size ? p - (float) size : 0.0f; };
         const float dx = juce::jlimit (-40.0f, 40.0f, beyond (e.position.x, getWidth())), dy = juce::jlimit (-24.0f, 24.0f, beyond (e.position.y, getHeight()));
         if (! juce::approximatelyEqual (dx, 0.0f) || ! juce::approximatelyEqual (dy, 0.0f))
@@ -138,6 +146,7 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         if (pan) { pan.reset(); return; }
+        if (std::exchange (taken, false)) return;
         roll.mouse.up (roll.pointer (e));
         roll.setHint ({});
         after (e);
@@ -181,6 +190,7 @@ private:
     PianoRoll& roll;
     Id hovered = 0;
     std::optional<std::pair<double, double>> pan;
+    bool taken = false;                                 // by onNotePress, until the button is up
 };
 
 /** Only the playhead: so the notes aren't painted again as a whole for every frame. */

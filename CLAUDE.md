@@ -20,6 +20,9 @@ After changing the shell, rebuild and test both plugins.
 | [docs/RENDERED_UI.md](docs/RENDERED_UI.md) | Controls rendered in Blender (knobs, lamps, meters, displays): using them, shipping them, making new ones. |
 | [docs/MIDI_EDITOR.md](docs/MIDI_EDITOR.md) | The piano roll: embedding it, themes, the player for the audio thread. |
 | [docs/EDIT_HISTORY.md](docs/EDIT_HISTORY.md) | Undo / redo for any model, alone or in the plug-in's own undo list. |
+| [docs/PEDAL_UI.md](docs/PEDAL_UI.md) | Stomp boxes: a window of pedals with footswitches, meters and an order to drag. |
+| [docs/MIDI_LEARN.md](docs/MIDI_LEARN.md) | MIDI controllers for parameters. |
+| [docs/CURVE_EDITOR.md](docs/CURVE_EDITOR.md) | Drawing automation or shaper curves. |
 | [docs/QUALITY.md](docs/QUALITY.md) | How to verify (tests, snapshots, auval, CPU). Required before "done". |
 | [docs/EXAMPLES.md](docs/EXAMPLES.md) | Where each pattern lives in ST Sat, file by file. |
 | [docs/RELEASING.md](docs/RELEASING.md) | Building universal binaries and publishing the download zip. |
@@ -59,7 +62,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
 # shell tests (DSP, modulation, reverb, state and controls)
 cmake -S . -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DST_SHELL_BUILD_TESTS=ON && cmake --build build-tests
 ./build-tests/tests/st_dsp_tests_artefacts/Release/st_dsp_tests
-./build-tests/tests/modules/StModelTests_artefacts/Release/StModelTests      # also StEditorTests, StKitTests (Catch2)
+./build-tests/tests/modules/StModelTests_artefacts/Release/StModelTests      # also StEditorTests, StKitTests, StPedalTests (Catch2)
 
 # the gallery with its tests, checked and packed as a plug-in
 ./scripts/build-linux.sh --plugin examples/RenderedGallery --tests RenderedGalleryTests
@@ -78,6 +81,9 @@ modules/st_shell/          the JUCE module (namespace st)
 modules/rendered_ui/       optional: controls from Blender renders (namespace rui)
 modules/midi_editor/       optional: piano roll, MIDI files, player (namespace med)
 modules/edit_history/      optional: undo / redo, one header without JUCE (namespace edit)
+modules/pedal_ui/          optional: a window of stomp boxes (namespace ped)
+modules/midi_learn/        optional: controllers for parameters (namespace learn)
+modules/curve_editor/      optional: curves drawn with the mouse (namespace crv)
 resources/rendered/        the rendered controls' pictures; tools/blender/ makes them
 resources/fonts/           Inter (OFL), embedded via STShellBinary
 examples/MinimalPlugin/    smallest complete plugin

@@ -282,6 +282,27 @@ def button_metal(job):
 
 
 @item
+def footswitch(job):
+    """Stomp switch of a guitar pedal: washer, hex nut, thread and a domed chrome plunger. Frames: up, down."""
+    size = 2.7
+    studio = job.start(size, size, 80, 1.4)
+    steel = rk.chrome("steel", 0.12).mat
+    rk.lathe("washer", rk.round_corners([(1.12, 0), (1.12, 0.05), (1.08, 0.07), (0.7, 0.07)], 0.015), rk.aluminium("washer", "#b4b7bc", 0.24).spun(0.85).mat, cap_end=False)
+    rk.lathe("nut", rk.round_corners([(1.02, 0.06), (1.02, 0.28), (0.90, 0.34), (0.70, 0.34), (0.68, 0.2)], 0.025), steel, seg=144, shape=lambda t, r, z: r * math.cos(math.pi / 6) / math.cos((t % (math.pi / 3)) - math.pi / 6) if r > 0.86 else r, cap_end=False, smooth_angle=20)
+    thread = [(0.70 if k % 2 else 0.665, 0.30 + 0.03 * k) for k in range(8)]
+    rk.lathe("collar", thread + [(0.67, 0.54), (0.60, 0.54), (0.585, 0.20)], steel, cap_end=False)
+    rk.lathe("gap", [(0.60, 0.22), (0.02, 0.22)], rk.plastic("gap", "#050505", 0.7).mat)
+    dome = [(0.555, 0.05), (0.555, 0.80)] + [(0.40 + 0.155 * math.cos(math.pi / 2 * k / 10), 0.80 + 0.12 * math.sin(math.pi / 2 * k / 10)) for k in range(1, 11)]
+    dome += [(0.40 * (1 - k / 8) + 0.004, 0.92 + 0.045 * (1 - (1 - k / 8) ** 2)) for k in range(1, 9)]
+    plunger = rk.lathe("plunger", dome, rk.chrome("plunger", 0.07).mat, seg=128)
+    base = []
+    for down in (0, 1):
+        plunger.location.z = -0.22 * down
+        base.append(rk.shoot_base(studio))
+    job.save("footswitch", {"type": "button", "radius": 1.12 / size}, base=base)
+
+
+@item
 def button_square(job):
     """Backlit console key with a frosted window, the 80s mixing desk kind. Frames: up, down."""
     w, h = 2.6, 1.7

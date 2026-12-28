@@ -89,6 +89,7 @@ if ($Plugin -eq "") {
     $null = Run "Undo and MIDI model tests" (Artefact $build "StModelTests") @()
     $null = Run "MIDI editor tests" (Artefact $build "StEditorTests") @()
     $null = Run "Rendered kit tests" (Artefact $build "StKitTests") @()
+    $null = Run "Pedal, MIDI Learn and curve tests" (Artefact $build "StPedalTests") @()
 }
 else {
     $root = (Resolve-Path $Plugin).Path

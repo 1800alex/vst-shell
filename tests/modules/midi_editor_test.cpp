@@ -259,6 +259,79 @@ TEST_CASE ("a clip as text")
     for (const auto* bad : { "", "med1", "med2|1||", "med1|x||", "med1|10|1,2,3;|", "med1|10|1,2,3,4,5,-6;|", "med1|10||1,2,3,4,5;", "med1|99999999999999999999||" }) { INFO (bad); CHECK_FALSE (decode (bad)); }
 }
 
+TEST_CASE ("a note's tag goes with it: copies, splits, undo and saved text")
+{
+    Desk d;
+    const auto first = d.clip.get().notes[0].id;
+    const auto tagged = [&] { int n = 0; for (const auto& x : d.clip.get().notes) n += x.tag == 2; return n; };
+    d.clip.edit ("Tag", [&] (Content& c) { c.notes[0].tag = 2; });
+    CHECK (tagged() == 1);
+    d.session().select ({ first });
+    d.session().duplicate();
+    CHECK (tagged() == 2);
+    d.session().copy();
+    d.session().setCursor (6 * ppq);                    // on free rows: a paste replaces what lies under it
+    d.session().paste();
+    CHECK (tagged() == 3);
+    d.clip.edit ("Split", [&] (Content& c) { edits::split (c, { first }, 100); });
+    CHECK (tagged() == 4);
+    const auto back = decode (encode (d.clip.get()));
+    REQUIRE (back);
+    CHECK (encode (*back) == encode (d.clip.get()));
+    CHECK (std::count_if (back->notes.begin(), back->notes.end(), [] (const Note& n) { return n.tag == 2; }) == 4);
+    for (int i = 0; i < 4; ++i) d.history.undo();
+    CHECK (tagged() == 0);
+    // what has no tags is written as before they existed, and that is still read
+    const auto rows = juce::StringArray::fromTokens (encode (d.clip.get()).fromFirstOccurrenceOf ("|", false, false).fromFirstOccurrenceOf ("|", false, false), ";", {});
+    CHECK (juce::StringArray::fromTokens (rows[0], ",", {}).size() == 6);
+    const auto old = decode ("med1|960|0,240,60,100,0,1;240,240,62,90,3,0,7;|");
+    REQUIRE (old);
+    CHECK (old->notes[0].tag == 0);
+    CHECK (old->notes[1].tag == 7);
+    CHECK_FALSE (decode ("med1|960|0,240,60,100,0,1,2,3;|"));
+}
+
+TEST_CASE ("tags have colours in the theme")
+{
+    Desk d;
+    d.clip.edit ("Tag", [] (Content& c) { for (auto& n : c.notes) n.tag = 1; });
+    const auto without = d.shot();
+    auto t = d.roll->getTheme();
+    t.tags = { juce::Colours::red, juce::Colours::lime };
+    d.roll->setTheme (t);
+    const auto red = d.shot();
+    CHECK (different (without, red) > 200);
+    d.clip.edit ("Tag", [] (Content& c) { for (auto& n : c.notes) n.tag = 2; });
+    CHECK (different (red, d.shot()) > 200);
+    d.clip.edit ("Tag", [] (Content& c) { for (auto& n : c.notes) n.tag = 9; });      // no colour for it: not drawn
+    CHECK (different (without, d.shot()) == 0);
+    const auto same = Theme::fromJson (juce::JSON::parse (juce::JSON::toString (t.toJson())), {});
+    CHECK (same.tags == t.tags);
+}
+
+TEST_CASE ("an app can have a click for itself")
+{
+    Desk d;
+    const auto before = d.clip.get();
+    const auto n = before.notes[3];
+    const auto on = d.at ((double) n.start + 60, n.pitch);
+    Id got = 0;
+    int calls = 0;
+    d.roll->onNotePress = [&] (const juce::MouseEvent& e, const Note* note)
+    {
+        ++calls;
+        got = note != nullptr ? note->id : 0;
+        return e.mods.isAltDown();
+    };
+    d.mouse (on, on.translated (80, 0), juce::ModifierKeys::altModifier);           // else: erase
+    CHECK (got == n.id);
+    CHECK (d.clip.get() == before);
+    CHECK_FALSE (d.roll->gestures().isActive());
+    d.mouse (on, on.translated (80, 0));                                             // not taken: the note moves
+    CHECK (calls == 2);
+    CHECK_FALSE (d.clip.get() == before);
+}
+
 TEST_CASE ("in a juce::UndoManager, next to a plug-in's own steps")
 {
     juce::UndoManager um;

@@ -28,6 +28,7 @@ void normalise (Content& c, Id& last)
         n.pitch = std::clamp (n.pitch, 0, 127);
         n.velocity = std::clamp (n.velocity, 1, 127);   // 0 would be a note-off
         n.channel = std::clamp (n.channel, 0, 15);
+        n.tag = std::max (n.tag, 0);
     }
     for (auto& p : c.points)
     {

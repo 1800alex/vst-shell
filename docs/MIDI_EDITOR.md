@@ -40,6 +40,7 @@ pos = player.process (pos, ticksInBlock, samples, playing, loop, [&] (int sample
   Tape, Phosphor.
 - `theme.withAccent (colour)` recolours one. `toJson()` / `fromJson (json, base)`: a file may name only what it changes.
 - For other shapes, derive from `Look`, override e.g. `drawNote`, and pass it to `roll.setLook()`.
+- `theme.tags`: a colour for each tag. Such notes get a stripe (`Look::drawTag`).
 - Tests hold every preset to 4.5:1 contrast for text, and selected notes to a clear difference in any accent.
 
 ## Mouse and keys
@@ -49,6 +50,20 @@ The comment on `class Gestures` (`model/Gestures.h`) lists them. Worth knowing:
 - Cmd/Ctrl+Shift-drag copies, since Alt erases. The wheel scrolls, Cmd/Ctrl zooms time, with Shift or Alt the rows.
 - Notes put down win: older ones of the same pitch and channel are cut or removed, in the same undo step. Overlaps between notes one didn't touch stay.
 - Esc takes back a drag that is going on. Unknown keys go to the host, space too unless `onPlay` is set.
+
+## What only your app knows about a note
+
+`Note::tag` is a number of yours (0: none): a role, an articulation, an index into a list. It goes with the note through moves, copies,
+splits, undo and `encode()`; a MIDI file has no place for it. Change it like anything else:
+
+```cpp
+roll.onNotePress = [&] (const juce::MouseEvent& e, const med::Note* note)     // true: the click is yours
+{
+    if (note == nullptr || ! e.mods.isAltDown()) return false;                // Alt would erase
+    clip.edit ("Role", [id = note->id] (med::Content& c) { for (auto& n : c.notes) if (n.id == id) n.tag = (n.tag + 1) % 3; });
+    return true;
+};
+```
 
 ## Traps
 

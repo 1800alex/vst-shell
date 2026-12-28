@@ -61,14 +61,24 @@ juce::var Theme::toJson() const
     o->setProperty ("name", name);
     for (const auto& [key, member] : themeColours()) o->setProperty (key, (this->*member).toString());
     for (const auto& [key, member] : themeNumbers()) o->setProperty (key, this->*member);
+    juce::Array<juce::var> list;
+    for (const auto& c : tags) list.add (c.toString());
+    if (! list.isEmpty()) o->setProperty ("tags", list);
     return o;
 }
+
+static bool isColour (const juce::String& s) { return s.length() == 8 && s.containsOnly ("0123456789abcdefABCDEF"); }
 
 Theme Theme::fromJson (const juce::var& v, Theme t)
 {
     if (v.hasProperty ("name")) t.name = v["name"].toString();
     for (const auto& [key, member] : themeColours())
-        if (const auto s = v[key].toString(); s.length() == 8 && s.containsOnly ("0123456789abcdefABCDEF")) t.*member = juce::Colour::fromString (s);
+        if (const auto s = v[key].toString(); isColour (s)) t.*member = juce::Colour::fromString (s);
+    if (const auto* list = v["tags"].getArray())
+    {
+        t.tags.clear();
+        for (const auto& c : *list) if (isColour (c.toString())) t.tags.push_back (juce::Colour::fromString (c.toString()));
+    }
     for (const auto& [key, member] : themeNumbers())
         if (v.hasProperty (key)) t.*member = juce::jlimit (0.0f, 20.0f, (float) v[key]);
     return t;

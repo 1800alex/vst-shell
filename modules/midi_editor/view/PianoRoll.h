@@ -31,6 +31,9 @@ public:
     std::function<void()> onPlay;
     /** The user has clicked in the ruler: a player should go there. */
     std::function<void (Tick)> onSeek;
+    /** A button goes down in the note area, on a note or on none. True: it is yours, and the editor does nothing until the button
+        is up. For what only your app knows, such as Alt-click for the next tag. */
+    std::function<bool (const juce::MouseEvent&, const Note*)> onNotePress;
     /** Tempo for exported files. */
     std::function<double()> tempo = [] { return 120.0; };
 

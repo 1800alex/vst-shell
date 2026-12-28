@@ -58,6 +58,13 @@ void Look::drawNoteGlow (juce::Graphics& g, juce::Rectangle<float> r, const Note
     }
 }
 
+void Look::drawTag (juce::Graphics& g, juce::Rectangle<float> r, const NoteState& n, juce::Colour c)
+{
+    if (n.muted) return;
+    g.setColour (c);
+    g.fillRect (r.withTrimmedRight (1.0f).withHeight (juce::jmin (4.0f, r.getHeight() * 0.4f)));
+}
+
 void Look::drawNote (juce::Graphics& g, juce::Rectangle<float> r, const NoteState& n)
 {
     auto c = theme.note (n.velocity, n.selected);

@@ -24,6 +24,7 @@ struct Note
     Tick start = 0, length = ppq;
     int pitch = 60, velocity = 100, channel = 0;
     bool muted = false;
+    int tag = 0;                                        // yours: it goes with the note through every edit, and Theme::tags can colour it
 
     Tick end() const noexcept { return start + length; }
     bool operator== (const Note&) const = default;

@@ -9,8 +9,9 @@
 - DSP unit tests for anything new (shell: `st_dsp_tests`, `StModTests`, `StReverbTests`). `StShellTests` covers what every
   plug-in shares around its sound: saving on any thread, undo, presets, header, prompts, typed values (`--only save,undo`).
   `st_dsp_tests` takes the names of its parts too (`st_dsp_tests stft convolver`): run them side by side.
-- Optional modules: `StModelTests` (undo, notes, mouse gestures, player), `StEditorTests` (the MIDI editor's window) and `StKitTests` (rendered
-  controls, every picture). The editor under the sanitizer: the build below, then `ASAN_OPTIONS=detect_leaks=0 StEditorTests`.
+- Optional modules: `StModelTests` (undo, notes, mouse gestures, player, pedal order, controller bindings, curves), `StEditorTests` (the MIDI
+  editor's window), `StKitTests` (rendered controls, every picture) and `StPedalTests` (pedal board, MIDI Learn, curve editor). Planted bugs in the
+  headers without JUCE: `tests/modules/mutants.sh`; all must be caught. The editor under the sanitizer: the build below, then `ASAN_OPTIONS=detect_leaks=0 StEditorTests`.
 - State, presets or undo touched: the restore test under both sanitizers, each in a build folder of its own (nothing but the checks
   in the output = clean): `cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DST_SHELL_BUILD_TESTS=ON
   -DCMAKE_CXX_FLAGS=-fsanitize=address -DCMAKE_OBJCXX_FLAGS=-fsanitize=address -DCMAKE_C_FLAGS=-fsanitize=address`, then

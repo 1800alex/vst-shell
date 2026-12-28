@@ -178,13 +178,14 @@ public:
         add<rui::Ornament> ({ 978, 210, 76, 76 }, k, "jack");
         label ("jack", { 1016, 292 });
 
-        const std::array<std::tuple<const char*, const char*, int>, 5> switches {{
-            { "button_pad", "pad1", 96 }, { "button_metal", "pad2", 96 }, { "button_square", "pad3", 100 }, { "switch_rocker", "pad4", 70 }, { "switch_toggle", "boost", 62 } }};
+        const std::array<std::tuple<const char*, const char*, int>, 6> switches {{
+            { "button_pad", "pad1", 96 }, { "button_metal", "pad2", 96 }, { "button_square", "pad3", 100 }, { "switch_rocker", "pad4", 70 }, { "switch_toggle", "boost", 62 },
+            { "footswitch", "power", 88 } }};
         int x = 88;
         for (const auto& [name, id, w] : switches)
         {
             tinted.push_back (&button (name, id, { x, 232 }, w));
-            label (juce::String (name).fromFirstOccurrenceOf ("_", false, false), { x, 292 });
+            label (juce::String (name).replace ("button_", "").replace ("switch_", ""), { x, 292 });
             x += 132;
         }
         segments = std::make_unique<rui::Digits> (k, "seven_segment", 5);

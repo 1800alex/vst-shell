@@ -181,6 +181,7 @@ if [[ -z "$PLUGIN" ]]; then
     run "Undo and MIDI model tests" 15 "$(artefact StModelTests)"
     run "MIDI editor tests" 15 "$(artefact StEditorTests)"
     run "Rendered kit tests" 15 "$(artefact StKitTests)"
+    run "Pedal, MIDI Learn and curve tests" 15 "$(artefact StPedalTests)"
     finish
     exit
 fi
