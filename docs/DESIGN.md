@@ -5,6 +5,9 @@ so details are the job.
 
 Reference: ST Sat (`../st-sat`, screenshot in its README). Compare every new UI against it.
 
+The rendered controls (RENDERED_UI.md) are a separate, optional look for plug-ins that imitate hardware. This document describes the
+house style; its rules on motion, interaction, menus and performance hold for both.
+
 ## 1. Composition
 
 - **The whole window is the display.** A warm, deep-red-to-near-black gradient fills the editor

@@ -21,7 +21,11 @@ public:
     static constexpr const char* kVersionsUrl = "https://www.stokarskistudios.com/api/versions";
     static constexpr const char* kDownloadUrl = "https://www.stokarskistudios.com/download";
 
+   #if defined (ST_UPDATE_CHECK) && ! ST_UPDATE_CHECK    // for plug-ins the website doesn't know: never asks, whatever the setting
+    static bool isEnabled()          { return false; }
+   #else
     static bool isEnabled()          { return userSettings::getBool (userSettings::checkForUpdates, true); }
+   #endif
     static void setEnabled (bool on) { userSettings::setBool (userSettings::checkForUpdates, on); }
 
     /** Asks the website in the background, unless that happened recently. */

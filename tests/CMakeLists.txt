@@ -114,6 +114,7 @@ target_sources(StVst3HostTests PRIVATE Vst3HostTests.cpp)
 target_compile_features(StVst3HostTests PRIVATE cxx_std_20)
 
 target_compile_definitions(StVst3HostTests PRIVATE
+    ST_COMPANY_NAME="${ST_COMPANY_NAME}"         # st::kCompanyName, unless the plug-in was given a name of its own
     JUCE_PLUGINHOST_VST3=1
     JUCE_MODAL_LOOPS_PERMITTED=1
     JUCE_WEB_BROWSER=0

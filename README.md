@@ -12,6 +12,9 @@ Reference plugin: [ST Sat](https://github.com/davidstokarski/st-sat). Also built
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — module layers, processor/editor patterns, threading, state
 - [docs/COMPONENTS.md](docs/COMPONENTS.md) — catalogue of components, painting helpers and DSP classes
 - [docs/NEW_PLUGIN.md](docs/NEW_PLUGIN.md) — checklist for a new plugin
+- [docs/RENDERED_UI.md](docs/RENDERED_UI.md) — controls rendered in Blender, and how to make more
+- [docs/MIDI_EDITOR.md](docs/MIDI_EDITOR.md) — the themeable piano roll
+- [docs/EDIT_HISTORY.md](docs/EDIT_HISTORY.md) — undo / redo for any model
 - [docs/QUALITY.md](docs/QUALITY.md) — verification bar (tests, snapshots, auval, UI performance)
 - [docs/EXAMPLES.md](docs/EXAMPLES.md) — where each pattern lives in ST Sat
 - [docs/RELEASING.md](docs/RELEASING.md) — universal builds and GitHub release downloads
@@ -29,6 +32,18 @@ Reference plugin: [ST Sat](https://github.com/davidstokarski/st-sat). Also built
 | `state/` | `ProcessorBase` (APVTS + undo, presets, A/B, meters, analysers, UI state), preset manager |
 | `theme/` | colour tokens, Inter typeface, icons, painting helpers (knob discs, pill handles, faded lines, trays...), LookAndFeel |
 | `ui/` | scaled `EditorBase` + header, knobs (ringed rims, modulation arcs), faders, buttons, dropdowns, meters, popovers, modulation strip/trails, native macOS menus, animation helpers |
+
+## Optional modules
+
+Linked only by plug-ins that ask for them, and independent of `st_shell`. [`examples/RenderedGallery`](examples/RenderedGallery) shows all three.
+
+| Module | Contents |
+|---|---|
+| `st::rendered_ui` | 28 controls, lamps, meters, displays and panels rendered in Blender, lit in any colour: `st_add_rendered_kit (STThing ITEMS knob_brass vu_meter)` |
+| `st::midi_editor` | piano roll with controller lanes, five themes and more from JSON, MIDI files, a player for the audio thread |
+| `st::edit_history` | undo / redo with groups, merging and limits; one header, standard library only |
+
+![Rendered controls](docs/images/gallery-vintage.png)
 
 ## Quick start
 
@@ -62,6 +77,7 @@ cmake --build build-tests
 ./build-tests/tests/StModTests_artefacts/Release/StModTests
 ./build-tests/tests/StShellTests_artefacts/Release/StShellTests
 ./build-tests/tests/StReverbTests_artefacts/Release/StReverbTests --quick
+for t in StModelTests StEditorTests StKitTests; do ./build-tests/tests/modules/${t}_artefacts/Release/$t; done
 ```
 
 ## License

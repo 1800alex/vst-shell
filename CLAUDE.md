@@ -17,6 +17,9 @@ After changing the shell, rebuild and test both plugins.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Before writing a processor/editor. Layers, threading rules, state. |
 | [docs/COMPONENTS.md](docs/COMPONENTS.md) | Catalogue of shell components and helpers, with usage. |
 | [docs/NEW_PLUGIN.md](docs/NEW_PLUGIN.md) | Step-by-step checklist for starting a new plugin. |
+| [docs/RENDERED_UI.md](docs/RENDERED_UI.md) | Controls rendered in Blender (knobs, lamps, meters, displays): using them, shipping them, making new ones. |
+| [docs/MIDI_EDITOR.md](docs/MIDI_EDITOR.md) | The piano roll: embedding it, themes, the player for the audio thread. |
+| [docs/EDIT_HISTORY.md](docs/EDIT_HISTORY.md) | Undo / redo for any model, alone or in the plug-in's own undo list. |
 | [docs/QUALITY.md](docs/QUALITY.md) | How to verify (tests, snapshots, auval, CPU). Required before "done". |
 | [docs/EXAMPLES.md](docs/EXAMPLES.md) | Where each pattern lives in ST Sat, file by file. |
 | [docs/RELEASING.md](docs/RELEASING.md) | Building universal binaries and publishing the download zip. |
@@ -24,6 +27,7 @@ After changing the shell, rebuild and test both plugins.
 | [docs/LINUX.md](docs/LINUX.md) | The same for Linux, and what is different there (message threads). |
 
 `examples/MinimalPlugin` is the smallest complete plugin using the shell — copy it to start.
+`examples/RenderedGallery` shows the optional modules: rendered controls, MIDI editor, undo.
 
 ## Non-negotiables
 
@@ -55,6 +59,10 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
 # shell tests (DSP, modulation, reverb, state and controls)
 cmake -S . -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DST_SHELL_BUILD_TESTS=ON && cmake --build build-tests
 ./build-tests/tests/st_dsp_tests_artefacts/Release/st_dsp_tests
+./build-tests/tests/modules/StModelTests_artefacts/Release/StModelTests      # also StEditorTests, StKitTests (Catch2)
+
+# the gallery with its tests, checked and packed as a plug-in
+./scripts/build-linux.sh --plugin examples/RenderedGallery --tests RenderedGalleryTests
 ```
 
 Command Line Tools are enough (no Xcode needed). `auval -v aufx <PluginCode> StAu` validates the AU.
@@ -67,11 +75,18 @@ modules/st_shell/          the JUCE module (namespace st)
   core/  dsp/  mod/  state/  theme/  ui/      (included in that order — lower layers never include higher ones)
   st_shell_menus.mm        native NSMenu bridge (st::showMenu); st_shell_menus.cpp off macOS
   st_shell_registry.mm     process-wide instance registry; st_shell_registry.cpp off macOS
+modules/rendered_ui/       optional: controls from Blender renders (namespace rui)
+modules/midi_editor/       optional: piano roll, MIDI files, player (namespace med)
+modules/edit_history/      optional: undo / redo, one header without JUCE (namespace edit)
+resources/rendered/        the rendered controls' pictures; tools/blender/ makes them
 resources/fonts/           Inter (OFL), embedded via STShellBinary
 examples/MinimalPlugin/    smallest complete plugin
+examples/RenderedGallery/  the optional modules at work
 tests/                     DSP / modulation / reverb / state and controls test apps
 docs/                      the guides above
 ```
+
+The optional modules never include `st_shell` (nor it them): a plug-in links them by name, and they work in projects without the shell.
 
 When you add something reusable to a plugin, ask: would the next plugin want this? If yes, put it in the shell
 (right layer, registered in that layer's `st_<layer>.h/.cpp` aggregator) and document it in COMPONENTS.md.

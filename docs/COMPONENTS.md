@@ -181,6 +181,14 @@ never a literal. `adoptLegacyFolder (dir, legacy)` moves a folder from the old "
 `st::platform::kCmdKey` / `kAltKey` ("Cmd" / "Option", on Windows "Ctrl" / "Alt") and `kShowInFileBrowser` for tooltips
 and menu items. Never write a Mac key name in a string. More in [WINDOWS.md](WINDOWS.md).
 
+## Optional modules (not in `st_shell`)
+
+| Module | What / how |
+|---|---|
+| `st::rendered_ui` (`rui::`) | `Knob`, `Fader` (`juce::Slider`), `Button` (`juce::Button`), `Led`, `BarMeter`, `Digits`, `VuMeter`, `GlassDisplay`, `Panel` from Blender renders. `st_add_rendered_kit (target ITEMS ...)` ships the pictures. RENDERED_UI.md |
+| `st::midi_editor` (`med::`) | `PianoRoll` on a `Clip`, `Theme`, `Look`, `Player`. MIDI_EDITOR.md |
+| `st::edit_history` (`edit::`) | `History`, `Group`, `assign`, `juceRecorder (undoManager)`. EDIT_HISTORY.md |
+
 ## Adding a component
 
 Put it in the right layer, register it in the aggregator, use theme tokens, add it to this table, and use it from a
@@ -202,6 +210,7 @@ Every `EditorBase` has it; a plug-in does nothing. When a window is on screen, `
 ST plug-in shows another for 24 hours. "Check for Updates" in the settings menu switches it off.
 
 - The plug-in is found by its product name: "ST EQ" is `st-eq` on the website. One the website doesn't list never sees the popup.
+- A plug-in outside the ST family sets `ST_UPDATE_CHECK=0` (`target_compile_definitions`, PUBLIC): it never asks at all.
 - Tests and render tools never ask the website (their processor has no wrapper type). `EditorBase::showUpdateNotice ("9.9.9")`
   shows the popup for a snapshot (ST Sat: `30_update_popup`).
 - To see it for real, build with a lower `VERSION` and remove `updatesCheckedAt` / `updateOfferedAt` from `settings.settings`.

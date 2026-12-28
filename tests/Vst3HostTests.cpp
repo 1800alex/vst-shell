@@ -210,7 +210,7 @@ void testOne (juce::AudioPluginFormat& format, Plugin& pl, const juce::File& sna
     check (found.size() == 1, "one plug-in in the bundle");
     if (found.isEmpty()) return;
     pl.desc = *found[0];
-    check (pl.desc.manufacturerName == st::kCompanyName && pl.desc.name == pl.file.getFileNameWithoutExtension(),
+    check (pl.desc.manufacturerName == ST_COMPANY_NAME && pl.desc.name == pl.file.getFileNameWithoutExtension(),
            "listed as " + pl.desc.manufacturerName + " / " + pl.desc.name + " " + pl.desc.version);
 
     pl.instance = load (format, pl.desc);
