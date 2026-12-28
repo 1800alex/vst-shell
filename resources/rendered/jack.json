@@ -1,0 +1,19 @@
+{
+  "name": "jack",
+  "scale": 2.0,
+  "type": "image",
+  "body": [
+    0.81,
+    0.81
+  ],
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "jack.png",
+      "width": 216,
+      "height": 216,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

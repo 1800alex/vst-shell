@@ -1,0 +1,30 @@
+{
+  "name": "display_panel",
+  "scale": 2.0,
+  "type": "display",
+  "window": [
+    0.06678,
+    0.10714,
+    0.86644,
+    0.78571
+  ],
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "display_panel.png",
+      "width": 584,
+      "height": 364,
+      "frames": 1,
+      "cols": 1
+    },
+    "glass": {
+      "kind": "light",
+      "file": "display_panel.glass.png",
+      "peak": 0.1479,
+      "width": 584,
+      "height": 364,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "fader_cap",
+  "scale": 2.0,
+  "type": "image",
+  "body": [
+    0.611764705882353,
+    0.7500000000000001
+  ],
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "fader_cap.png",
+      "width": 102,
+      "height": 168,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

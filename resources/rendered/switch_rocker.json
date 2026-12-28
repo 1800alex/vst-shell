@@ -1,0 +1,25 @@
+{
+  "name": "switch_rocker",
+  "scale": 2.0,
+  "type": "switch",
+  "radius": 0.42,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "switch_rocker.png",
+      "width": 152,
+      "height": 232,
+      "frames": 2,
+      "cols": 2
+    },
+    "light": {
+      "kind": "light",
+      "file": "switch_rocker.light.png",
+      "peak": 1.364,
+      "width": 152,
+      "height": 232,
+      "frames": 2,
+      "cols": 2
+    }
+  }
+}

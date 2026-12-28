@@ -1,0 +1,26 @@
+{
+  "name": "nixie",
+  "scale": 2.0,
+  "type": "digits",
+  "digits": "0123456789",
+  "pitch": 0.7818181818181817,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "nixie.png",
+      "width": 194,
+      "height": 308,
+      "frames": 1,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "nixie.light.png",
+      "peak": 7.7772,
+      "width": 194,
+      "height": 308,
+      "frames": 10,
+      "cols": 4
+    }
+  }
+}

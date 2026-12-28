@@ -1,0 +1,16 @@
+{
+  "name": "switch_toggle",
+  "scale": 2.0,
+  "type": "switch",
+  "radius": 0.42,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "switch_toggle.png",
+      "width": 160,
+      "height": 288,
+      "frames": 9,
+      "cols": 4
+    }
+  }
+}

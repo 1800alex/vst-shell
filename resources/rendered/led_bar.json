@@ -1,0 +1,25 @@
+{
+  "name": "led_bar",
+  "scale": 2.0,
+  "type": "bar",
+  "segments": 20,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "led_bar.png",
+      "width": 90,
+      "height": 396,
+      "frames": 1,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "led_bar.light.png",
+      "peak": 1.5312,
+      "width": 90,
+      "height": 396,
+      "frames": 20,
+      "cols": 9
+    }
+  }
+}

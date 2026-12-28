@@ -1,0 +1,25 @@
+{
+  "name": "led_jewel",
+  "scale": 2.0,
+  "type": "led",
+  "radius": 0.2827586206896552,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "led_jewel.png",
+      "width": 255,
+      "height": 255,
+      "frames": 1,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "led_jewel.light.png",
+      "peak": 2.0854,
+      "width": 255,
+      "height": 255,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

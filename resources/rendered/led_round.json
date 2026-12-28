@@ -1,0 +1,25 @@
+{
+  "name": "led_round",
+  "scale": 2.0,
+  "type": "led",
+  "radius": 0.22142857142857145,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "led_round.png",
+      "width": 134,
+      "height": 134,
+      "frames": 1,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "led_round.light.png",
+      "peak": 3.1037,
+      "width": 134,
+      "height": 134,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

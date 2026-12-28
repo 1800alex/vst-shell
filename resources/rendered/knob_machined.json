@@ -1,0 +1,17 @@
+{
+  "name": "knob_machined",
+  "scale": 2.0,
+  "type": "knob",
+  "sweep": 270,
+  "radius": 0.37037037037037035,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "knob_machined.png",
+      "width": 238,
+      "height": 238,
+      "frames": 128,
+      "cols": 11
+    }
+  }
+}

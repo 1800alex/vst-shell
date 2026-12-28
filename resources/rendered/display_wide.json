@@ -1,0 +1,30 @@
+{
+  "name": "display_wide",
+  "scale": 2.0,
+  "type": "display",
+  "window": [
+    0.04621,
+    0.14773,
+    0.90758,
+    0.70455
+  ],
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "display_wide.png",
+      "width": 844,
+      "height": 264,
+      "frames": 1,
+      "cols": 1
+    },
+    "glass": {
+      "kind": "light",
+      "file": "display_wide.glass.png",
+      "peak": 0.1413,
+      "width": 844,
+      "height": 264,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

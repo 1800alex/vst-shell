@@ -1,0 +1,27 @@
+{
+  "name": "knob_halo",
+  "scale": 2.0,
+  "type": "knob",
+  "sweep": 270,
+  "radius": 0.296551724137931,
+  "ring": true,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "knob_halo.png",
+      "width": 255,
+      "height": 255,
+      "frames": 128,
+      "cols": 11
+    },
+    "light": {
+      "kind": "light",
+      "file": "knob_halo.light.png",
+      "peak": 2.2566,
+      "width": 255,
+      "height": 255,
+      "frames": 32,
+      "cols": 6
+    }
+  }
+}

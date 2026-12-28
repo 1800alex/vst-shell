@@ -58,6 +58,14 @@ if(MSVC)
     target_compile_options(st_shell INTERFACE /utf-8)   # sources are UTF-8 without a BOM
 endif()
 
+# Independent of st_shell and linked only by those who ask: rendered controls (st_add_rendered_kit), a piano roll, undo.
+foreach(module edit_history midi_editor rendered_ui)
+    juce_add_module("${CMAKE_CURRENT_LIST_DIR}/modules/${module}" ALIAS_NAMESPACE st)
+    if(MSVC)
+        target_compile_options(${module} INTERFACE /utf-8)
+    endif()
+endforeach()
+
 if(NOT TARGET st_shell_resources)
     juce_add_binary_data(st_shell_resources
         HEADER_NAME   STShellBinary.h
@@ -71,8 +79,12 @@ if(NOT TARGET st_shell_resources)
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/STShell.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/RenderedKit.cmake")
 
 option(ST_SHELL_BUILD_TESTS "Build ST Shell unit tests" OFF)
 if(ST_SHELL_BUILD_TESTS)
     add_subdirectory(tests)
+    if(PROJECT_IS_TOP_LEVEL)        # a plug-in that builds the shell's host test has no use for these
+        add_subdirectory(tests/modules)
+    endif()
 endif()

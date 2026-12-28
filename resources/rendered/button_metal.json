@@ -1,0 +1,25 @@
+{
+  "name": "button_metal",
+  "scale": 2.0,
+  "type": "button",
+  "radius": 0.4,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "button_metal.png",
+      "width": 216,
+      "height": 216,
+      "frames": 2,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "button_metal.light.png",
+      "peak": 1.9518,
+      "width": 216,
+      "height": 216,
+      "frames": 2,
+      "cols": 1
+    }
+  }
+}

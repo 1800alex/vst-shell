@@ -1,0 +1,19 @@
+{
+  "name": "screw",
+  "scale": 2.0,
+  "type": "image",
+  "body": [
+    0.73,
+    0.73
+  ],
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "screw.png",
+      "width": 83,
+      "height": 83,
+      "frames": 4,
+      "cols": 2
+    }
+  }
+}

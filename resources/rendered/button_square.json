@@ -1,0 +1,25 @@
+{
+  "name": "button_square",
+  "scale": 2.0,
+  "type": "button",
+  "radius": 0.42,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "button_square.png",
+      "width": 208,
+      "height": 136,
+      "frames": 2,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "button_square.light.png",
+      "peak": 1.9178,
+      "width": 208,
+      "height": 136,
+      "frames": 2,
+      "cols": 1
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "panel_black",
+  "scale": 2.0,
+  "type": "panel",
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "panel_black.png",
+      "width": 1280,
+      "height": 800,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "seven_segment",
+  "scale": 2.0,
+  "type": "segments",
+  "pitch": 0.6761904761904761,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "seven_segment.png",
+      "width": 151,
+      "height": 209,
+      "frames": 1,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "seven_segment.light.png",
+      "peak": 1.6661,
+      "width": 151,
+      "height": 209,
+      "frames": 8,
+      "cols": 3
+    }
+  }
+}

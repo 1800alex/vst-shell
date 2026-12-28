@@ -1,0 +1,30 @@
+{
+  "name": "display_small",
+  "scale": 2.0,
+  "type": "display",
+  "window": [
+    0.12829,
+    0.20103,
+    0.74342,
+    0.59794
+  ],
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "display_small.png",
+      "width": 304,
+      "height": 194,
+      "frames": 1,
+      "cols": 1
+    },
+    "glass": {
+      "kind": "light",
+      "file": "display_small.glass.png",
+      "peak": 0.1113,
+      "width": 304,
+      "height": 194,
+      "frames": 1,
+      "cols": 1
+    }
+  }
+}

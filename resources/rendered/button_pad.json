@@ -1,0 +1,25 @@
+{
+  "name": "button_pad",
+  "scale": 2.0,
+  "type": "button",
+  "radius": 0.4153846153846154,
+  "layers": {
+    "base": {
+      "kind": "base",
+      "file": "button_pad.png",
+      "width": 208,
+      "height": 208,
+      "frames": 2,
+      "cols": 1
+    },
+    "light": {
+      "kind": "light",
+      "file": "button_pad.light.png",
+      "peak": 1.5085,
+      "width": 208,
+      "height": 208,
+      "frames": 2,
+      "cols": 1
+    }
+  }
+}

@@ -178,6 +178,9 @@ if [[ -z "$PLUGIN" ]]; then
     run "ST Mod Tests" 15 "$(artefact StModTests)"
     run "ST Shell Tests" 15 "$(artefact StShellTests)"
     run "ST Reverb Tests" 15 "$(artefact StReverbTests)"
+    run "Undo and MIDI model tests" 15 "$(artefact StModelTests)"
+    run "MIDI editor tests" 15 "$(artefact StEditorTests)"
+    run "Rendered kit tests" 15 "$(artefact StKitTests)"
     finish
     exit
 fi
@@ -256,6 +259,7 @@ folder="$stage/$PRODUCT $VERSION"
 mkdir "$folder"
 cp -R "$VST3" "$APP" "$folder/"
 if [[ -d "$ART/Standalone/Helpers" ]]; then cp -R "$ART/Standalone/Helpers" "$folder/"; fi
+if [[ -d "$ART/Standalone/kit" ]]; then cp -R "$ART/Standalone/kit" "$folder/"; fi    # rendered controls (RENDERED_UI.md)
 install -m 755 "$SHELL_DIR/resources/linux/install.sh" "$folder/install.sh"
 sed "s/@PRODUCT@/$PRODUCT/g; s/@VERSION@/$VERSION/g" "$SHELL_DIR/resources/linux/INSTALL.txt" > "$folder/INSTALL.txt"
 "$SHELL_DIR/scripts/add-licenses.sh" "$folder" "$PRODUCT $VERSION" "$ROOT" || die "no license texts"

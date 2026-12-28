@@ -86,6 +86,9 @@ if ($Plugin -eq "") {
     $null = Run "ST Mod Tests" (Artefact $build "StModTests") @()
     $null = Run "ST Shell Tests" (Artefact $build "StShellTests") @()
     $null = Run "ST Reverb Tests" (Artefact $build "StReverbTests") @()
+    $null = Run "Undo and MIDI model tests" (Artefact $build "StModelTests") @()
+    $null = Run "MIDI editor tests" (Artefact $build "StEditorTests") @()
+    $null = Run "Rendered kit tests" (Artefact $build "StKitTests") @()
 }
 else {
     $root = (Resolve-Path $Plugin).Path
@@ -163,6 +166,8 @@ else {
     Copy-Item $app $stage
     $helpers = Join-Path $art "Standalone\Helpers"
     if (Test-Path $helpers) { Copy-Item $helpers $stage -Recurse }
+    $kit = Join-Path $art "Standalone\kit"               # rendered controls (RENDERED_UI.md)
+    if (Test-Path $kit) { Copy-Item $kit $stage -Recurse }
     Copy-Item (Join-Path $shell "resources\windows\Install.cmd") $stage
     (Get-Content (Join-Path $shell "resources\windows\INSTALL.txt") -Raw).Replace("@PRODUCT@", $product).Replace("@VERSION@", $version) |
         Set-Content (Join-Path $stage "INSTALL.txt") -NoNewline
