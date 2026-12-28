@@ -36,8 +36,8 @@ How a board looks is a `ped::Skin`; where things are and what they do is the boa
 
 | Skin | Look | Needs |
 |---|---|---|
-| `ped::Flat` | the pedals' own, and the default: one colour each, cream ink, no shadows | nothing |
-| `ped::Classic` | shaded bodies with a rim, ticks round the knobs, glowing lamps (the `stomp-*` plug-ins) | nothing |
+| `ped::Flat` | the pedals' own, and the default: one colour each, cream ink, no shadows (the `stomp-*` plug-ins) | nothing |
+| `ped::Classic` | shaded bodies with a rim, ticks round the knobs, glowing lamps | nothing |
 | `ped::RenderedSkin (kit, ped::Finish::vintage())` | brushed silver and brass; `modern()` black with lit rings; `powder()` powder coat in each pedal's colour | `<pedal_ui/rendered_skin.h>`, `st::rendered_ui` and the items a `Finish` names |
 | `st::PedalSkin` | ST Shell's look, classic or silk with the theme | `<st_pedal_skin/st_pedal_skin.h>`, `st_shell` (AGPL) |
 
