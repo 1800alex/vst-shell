@@ -6,6 +6,8 @@ std::unique_ptr<Page> makeVintagePage (GalleryProcessor&, rui::Kit&);
 std::unique_ptr<Page> makeModernPage (GalleryProcessor&, rui::Kit&);
 std::unique_ptr<Page> makeGalleryPage (GalleryProcessor&, rui::Kit&);
 std::unique_ptr<Page> makeMidiPage (GalleryProcessor&, rui::Kit&);
+std::unique_ptr<Page> makePedalsPage (GalleryProcessor&, rui::Kit&);
+std::unique_ptr<Page> makeCurvePage (GalleryProcessor&, rui::Kit&);
 
 /** Rendered controls bound to parameters, with captions printed on the panel. */
 class RackPage : public Page

@@ -2,10 +2,10 @@ namespace ped
 {
 
 /** Above a pedal: moves it one place earlier (left) or later (right). */
-class Board::Arrow : public juce::Button
+class OrderArrow : public juce::Button
 {
 public:
-    Arrow (const Palette& p, int d) : juce::Button ({}), palette (p), dir ((float) d) {}
+    OrderArrow (const Palette& p, int d) : juce::Button ({}), palette (p), dir ((float) d) {}
 
     void paintButton (juce::Graphics& g, bool over, bool down) override
     {
@@ -44,22 +44,12 @@ struct ClearClips : juce::Button
     }
     void paintButton (juce::Graphics&, bool, bool) override {}
 };
-
-/** A control whose right clicks can be taken. JUCE's buttons would be pressed by them, and its sliders turned. */
-template <typename Base> struct RightClickable : Base
-{
-    using Base::Base;
-    std::function<bool()> rightClick;
-    bool taken = false;
-    void mouseDown (const juce::MouseEvent& e) override { taken = e.mods.isPopupMenu() && rightClick && rightClick(); if (! taken) Base::mouseDown (e); }
-    void mouseDrag (const juce::MouseEvent& e) override { if (! taken) Base::mouseDrag (e); }
-    void mouseUp (const juce::MouseEvent& e) override { if (! std::exchange (taken, false)) Base::mouseUp (e); }
-};
 }
 
 //==============================================================================
-Board::Board (juce::AudioProcessor& p, State& s, LevelMeter& l, Options o)
-    : AudioProcessorEditor (p), options (std::move (o)), palette (options.palette), state (s), levels (l)
+template <typename W>
+BasicBoard<W>::BasicBoard (juce::AudioProcessor& p, State& s, LevelMeter& l, BoardOptions o)
+    : W (p), options (std::move (o)), palette (options.palette), state (s), levels (l)
 {
     jassert (! options.pedals.empty());
     look.palette = palette;
@@ -71,7 +61,7 @@ Board::Board (juce::AudioProcessor& p, State& s, LevelMeter& l, Options o)
         for (int pedal = 0; pedal < count(); ++pedal)
             for (int dir : { -1, 1 })
             {
-                auto a = std::make_unique<Arrow> (palette, dir);
+                auto a = std::make_unique<OrderArrow> (palette, dir);
                 a->setTitle ("Move " + options.pedals[(size_t) pedal].name + (dir < 0 ? " earlier" : " later"));
                 a->setTooltip (a->getTitle());
                 a->onClick = [this, pedal, dir] { setOrder (chain::step (count(), order(), pedal, dir)); };
@@ -90,21 +80,24 @@ Board::Board (juce::AudioProcessor& p, State& s, LevelMeter& l, Options o)
     startTimerHz (options.framesPerSecond);
 }
 
-Board::~Board()
+template <typename W>
+BasicBoard<W>::~BasicBoard()
 {
     stopTimer();
     setLookAndFeel (nullptr);
 }
 
 //==============================================================================
-void Board::place (juce::Component& c, juce::Rectangle<int> bounds)
+template <typename W>
+void BasicBoard<W>::place (juce::Component& c, juce::Rectangle<int> bounds)
 {
     placed.push_back ({ &c, bounds, pedalAsBuilt (bounds.getCentre()) });
     addAndMakeVisible (c);
     c.setBounds (now (placed.back()));
 }
 
-juce::Slider& Board::knob (const juce::String& id, const juce::String& label, int x, int y)
+template <typename W>
+juce::Slider& BasicBoard<W>::knob (const juce::String& id, const juce::String& label, int x, int y)
 {
     auto slider = std::make_unique<RightClickable<juce::Slider>> (juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox);
     slider->rightClick = [this, id, s = slider.get()] { return rightClick (id, *s); };
@@ -116,7 +109,8 @@ juce::Slider& Board::knob (const juce::String& id, const juce::String& label, in
     return *knobs.back().slider;
 }
 
-juce::ToggleButton& Board::button (const juce::String& id, const juce::String& title, int x, int y, int size, Style style)
+template <typename W>
+juce::ToggleButton& BasicBoard<W>::button (const juce::String& id, const juce::String& title, int x, int y, int size, Style style)
 {
     auto b = std::make_unique<RightClickable<juce::ToggleButton>>();
     b->rightClick = [this, id, c = b.get()] { return rightClick (id, *c); };
@@ -128,7 +122,8 @@ juce::ToggleButton& Board::button (const juce::String& id, const juce::String& t
     return *switches.back().button;
 }
 
-juce::ToggleButton& Board::push (const juce::String& title, int x, int y, int size, std::function<void()> f)
+template <typename W>
+juce::ToggleButton& BasicBoard<W>::push (const juce::String& title, int x, int y, int size, std::function<void()> f)
 {
     auto b = std::make_unique<juce::ToggleButton>();
     setStyle (*b, Style::foot);
@@ -141,7 +136,8 @@ juce::ToggleButton& Board::push (const juce::String& title, int x, int y, int si
     return *switches.back().button;
 }
 
-juce::ComboBox& Board::choice (const juce::String& id, const juce::String& title, juce::Rectangle<int> bounds)
+template <typename W>
+juce::ComboBox& BasicBoard<W>::choice (const juce::String& id, const juce::String& title, juce::Rectangle<int> bounds)
 {
     auto box = std::make_unique<RightClickable<juce::ComboBox>>();
     box->rightClick = [this, id, c = box.get()] { return rightClick (id, *c); };
@@ -158,9 +154,11 @@ juce::ComboBox& Board::choice (const juce::String& id, const juce::String& title
     return *menus.back().box;
 }
 
-juce::String Board::valueText (const juce::String& id) const { return state.getParameter (id)->getCurrentValueAsText(); }
+template <typename W>
+juce::String BasicBoard<W>::valueText (const juce::String& id) const { return state.getParameter (id)->getCurrentValueAsText(); }
 
-void Board::set (const juce::String& id, float plain)
+template <typename W>
+void BasicBoard<W>::set (const juce::String& id, float plain)
 {
     auto* parameter = state.getParameter (id);
     parameter->beginChangeGesture();
@@ -169,16 +167,19 @@ void Board::set (const juce::String& id, float plain)
 }
 
 //==============================================================================
-std::vector<float> Board::lefts() const { return chain::lefts (widths, order(), options.pedals[0].box.getX(), gap); }
+template <typename W>
+std::vector<float> BasicBoard<W>::lefts() const { return chain::lefts (widths, order(), options.pedals[0].box.getX(), gap); }
 
-int Board::pedalAsBuilt (juce::Point<int> at) const
+template <typename W>
+int BasicBoard<W>::pedalAsBuilt (juce::Point<int> at) const
 {
     for (int p = 0; p < count(); ++p)
         if (const auto& box = options.pedals[(size_t) p].box; (float) at.x >= box.getX() && (float) at.x < box.getRight()) return p;
     return -1;
 }
 
-int Board::pedalAt (juce::Point<float> at) const
+template <typename W>
+int BasicBoard<W>::pedalAt (juce::Point<float> at) const
 {
     const auto x = lefts();
     for (int p = 0; p < count(); ++p)
@@ -186,12 +187,14 @@ int Board::pedalAt (juce::Point<float> at) const
     return -1;
 }
 
-juce::Rectangle<int> Board::now (const Placed& p) const
+template <typename W>
+juce::Rectangle<int> BasicBoard<W>::now (const Placed& p) const
 {
     return p.bounds.translated (p.pedal >= 0 ? juce::roundToInt (shift (p.pedal)) : 0, top());
 }
 
-void Board::setOrder (int index)
+template <typename W>
+void BasicBoard<W>::setOrder (int index)
 {
     if (index == order()) return;
     set (options.orderParameter, (float) index);
@@ -199,7 +202,8 @@ void Board::setOrder (int index)
     repaint();
 }
 
-void Board::resized()
+template <typename W>
+void BasicBoard<W>::resized()
 {
     laidOut = order();
     for (const auto& p : placed) p.component->setBounds (now (p));
@@ -216,7 +220,8 @@ void Board::resized()
     }
 }
 
-void Board::timerCallback()
+template <typename W>
+void BasicBoard<W>::timerCallback()
 {
     shown.update (levels.take(), (float) options.framesPerSecond);
     if (order() != laidOut) resized();                  // the host has moved it: automation, undo, a preset
@@ -224,13 +229,15 @@ void Board::timerCallback()
 }
 
 //==============================================================================
-void Board::mouseDown (const juce::MouseEvent& e)
+template <typename W>
+void BasicBoard<W>::mouseDown (const juce::MouseEvent& e)
 {
     dragged = canMove() ? pedalAt (e.position) : -1;
     dropSlot = -1;
 }
 
-void Board::mouseDrag (const juce::MouseEvent& e)
+template <typename W>
+void BasicBoard<W>::mouseDrag (const juce::MouseEvent& e)
 {
     if (dragged < 0 || (dropSlot < 0 && e.getDistanceFromDragStart() < 8)) return;
     dropSlot = chain::dropSlot (widths, order(), dragged, e.position.x, options.pedals[0].box.getX(), gap);
@@ -238,7 +245,8 @@ void Board::mouseDrag (const juce::MouseEvent& e)
     repaint();
 }
 
-void Board::mouseUp (const juce::MouseEvent&)
+template <typename W>
+void BasicBoard<W>::mouseUp (const juce::MouseEvent&)
 {
     if (dragged >= 0 && dropSlot >= 0) setOrder (chain::moved (count(), order(), dragged, dropSlot));
     dragged = dropSlot = -1;
@@ -247,7 +255,8 @@ void Board::mouseUp (const juce::MouseEvent&)
 }
 
 //==============================================================================
-void Board::paintStrip (juce::Graphics& g)
+template <typename W>
+void BasicBoard<W>::paintStrip (juce::Graphics& g)
 {
     // each pedal's place in the chain, and arrows between them for the way of the signal
     const auto x = lefts();
@@ -268,7 +277,8 @@ void Board::paintStrip (juce::Graphics& g)
     }
 }
 
-void Board::paintCaptions (juce::Graphics& g, int pedal)
+template <typename W>
+void BasicBoard<W>::paintCaptions (juce::Graphics& g, int pedal)
 {
     const auto& c = options.captions;
     for (const auto& k : knobs)
@@ -281,7 +291,8 @@ void Board::paintCaptions (juce::Graphics& g, int pedal)
     }
 }
 
-void Board::paint (juce::Graphics& g)
+template <typename W>
+void BasicBoard<W>::paint (juce::Graphics& g)
 {
     g.fillAll (palette.background);
     if (! options.meter.isEmpty()) paint::meters (g, options.meter.translated (0, (float) top()), shown, levels.clips(), palette);
@@ -307,5 +318,8 @@ void Board::paint (juce::Graphics& g)
     g.setColour (palette.accent);
     g.fillRoundedRectangle (x - 3, box.getY(), 6, box.getHeight(), 3);
 }
+
+template class BasicBoard<juce::AudioProcessorEditor>;
+template class BasicBoard<PanelWindow>;
 
 } // namespace ped

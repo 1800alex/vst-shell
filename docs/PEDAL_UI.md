@@ -19,6 +19,8 @@ struct Editor : ped::Board
 };
 ```
 
+- **Inside another window** (a tab, a page): derive from `ped::BoardPanel` instead. The rest is the same, but it is a plain component.
+  `examples/RenderedGallery/Source/PedalsPage.cpp` is one, with a rendered footswitch and MIDI Learn.
 - **Positions** are those of the pedals as built, without the order strip (36 px). The board moves what lies on a pedal with it. Other
   components: `place (component, bounds)`; you own them.
 - **Order:** `Options::orderParameter` names a choice parameter made of `chain::names ({ "Delay", "Reverb" })`. The strip, its arrows and
@@ -26,7 +28,8 @@ struct Editor : ped::Board
 - **Meters:** a `LevelMeter` in the processor, `input()` and `output()` each block. The clip lamps hold until they are clicked.
 - **`isLit (id)`** dims a knob's words, **`valueText (id)`** replaces its value, **`rightClick (id, control)`** takes right clicks (MIDI_LEARN.md).
 - `LevelMeter.h` and `ChainOrder.h` need no JUCE: include them alone in a processor and its tests.
-- For a rendered switch in place of the drawn one: `rui::Button (kit, "footswitch")` (RENDERED_UI.md) with `place()`.
+- For a rendered switch in place of the drawn one: `rui::Button (kit, "footswitch")` (RENDERED_UI.md) with `place()`,
+  in a `ped::RightClickable<rui::Button>` if right clicks are for a menu.
 
 ## Traps
 

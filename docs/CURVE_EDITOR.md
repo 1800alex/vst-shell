@@ -15,4 +15,6 @@ const double y = curve.at (x);                                                  
 - `onChange` while dragging, `cancel()` to take the drag back.
 - `setSource (f)` draws a function instead, without points and mouse: an LFO.
 - `setPlayhead (x)`, or override `getPlayhead()`. `setStyle()` has colours, font, margins and grid.
-- `at()` on the audio thread needs a curve that nobody changes meanwhile: give the engine a copy.
+- `crv::encode (curve)` and `crv::decode (text)` for the plug-in's state.
+- `at()` on the audio thread needs a curve that nobody changes meanwhile: give the engine a copy, or a table of atomics as
+  `examples/RenderedGallery` does (its Curve page: drive over a bar, undo, saved with the session).

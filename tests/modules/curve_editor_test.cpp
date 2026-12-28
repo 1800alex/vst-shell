@@ -73,6 +73,23 @@ TEST_CASE ("a drag can be taken back, and set() ends it")
     CHECK (d.edits.empty());
 }
 
+TEST_CASE ("a curve as text comes back, and damaged text doesn't")
+{
+    crv::Curve c { { { 0, 0.25 }, { 1.0 / 3.0, 1 }, { 1, 0 } }, crv::Shape::sCurve };
+    const auto text = crv::encode (c);
+    const auto back = crv::decode (text);
+    REQUIRE (back);
+    CHECK (crv::encode (*back) == text);
+    CHECK (back->shape == c.shape);
+    CHECK (back->points.size() == 3);
+    CHECK (back->points[1].x == Catch::Approx (1.0 / 3.0));
+    for (const auto* bad : { "", "crv1", "crv1|0|", "crv1|0|0,0;", "crv1|9|0,0;1,1;", "crv1|0|0,0;0,1;", "crv1|0|0,0;1,2;", "crv1|0|0,0;x,1;", "crv1|0|0,0;1;", "crv1|0|0,0;0.5,nan;1,1;", "crv2|0|0,0;1,1;" })
+    {
+        INFO (bad);
+        CHECK_FALSE (crv::decode (bad));
+    }
+}
+
 TEST_CASE ("someone else's curve is shown and can't be edited")
 {
     Desk d;

@@ -22,6 +22,7 @@
 
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 /** How to use it: docs/PEDAL_UI.md. Vector drawing only, and nothing from st_shell. LevelMeter.h and ChainOrder.h need no JUCE:
@@ -75,45 +76,64 @@ public:
 };
 
 //==============================================================================
-/** The window of a plug-in with one or more pedals next to each other. Derive from it, add the controls in the constructor and
-    draw what is special in paintPedal(). All positions are those of the pedals as built and without the order strip: the board
+struct Pedal
+{
+    juce::String name;
+    juce::Rectangle<float> box;
+    juce::Colour top, bottom, face;
+};
+
+/** The words under a knob, measured from its lower edge. */
+struct Captions
+{
+    float labelY = 10, labelSize = 13, labelSpacing = 0.03f, valueY = 28, valueSize = 14;
+    bool values = true;
+};
+
+struct BoardOptions
+{
+    Palette palette;
+    int width = 600, height = 620;                      // without the strip
+    std::vector<Pedal> pedals;                          // next to each other, with the same gap between any two
+    juce::Rectangle<float> meter;                       // paint::meters(); empty: none
+    juce::String orderParameter;                        // a choice made of chain::names(); empty: the pedals stay where they are
+    int knobSize = 92;
+    int framesPerSecond = 15;
+    Captions captions;
+};
+
+/** A control whose right clicks can be taken. JUCE's buttons would be pressed by them, and its sliders turned. */
+template <typename Control> struct RightClickable : Control
+{
+    using Control::Control;
+    std::function<bool()> rightClick;                   // true: taken
+    void mouseDown (const juce::MouseEvent& e) override { taken = e.mods.isPopupMenu() && rightClick && rightClick(); if (! taken) Control::mouseDown (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (! taken) Control::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override { if (! std::exchange (taken, false)) Control::mouseUp (e); }
+
+private:
+    bool taken = false;
+};
+
+/** One or more pedals next to each other: Board and BoardPanel, below. Derive from one of them, add the controls in the constructor
+    and draw what is special in paintPedal(). All positions are those of the pedals as built and without the order strip: the board
     moves what lies on a pedal along with it. */
-class Board : public juce::AudioProcessorEditor,
-              private juce::Timer
+template <typename Window>
+class BasicBoard : public Window,
+                   private juce::Timer
 {
 public:
     using State = juce::AudioProcessorValueTreeState;
-
-    struct Pedal
-    {
-        juce::String name;
-        juce::Rectangle<float> box;
-        juce::Colour top, bottom, face;
-    };
-
-    /** The words under a knob, measured from its lower edge. */
-    struct Captions
-    {
-        float labelY = 10, labelSize = 13, labelSpacing = 0.03f, valueY = 28, valueSize = 14;
-        bool values = true;
-    };
-
-    struct Options
-    {
-        Palette palette;
-        int width = 600, height = 620;                  // without the strip
-        std::vector<Pedal> pedals;                      // next to each other, with the same gap between any two
-        juce::Rectangle<float> meter;                   // paint::meters(); empty: none
-        juce::String orderParameter;                    // a choice made of chain::names(); empty: the pedals stay where they are
-        int knobSize = 92;
-        int framesPerSecond = 15;
-        Captions captions;
-    };
+    using Options = BoardOptions;
+    using Board = BasicBoard;                           // so that a class derived from either can name its base in the usual way
+    using BoardPanel = BasicBoard;
 
     static constexpr int stripHeight = 36;
 
-    Board (juce::AudioProcessor&, State&, LevelMeter&, Options);
-    ~Board() override;
+    BasicBoard (juce::AudioProcessor&, State&, LevelMeter&, BoardOptions);
+    ~BasicBoard() override;
+
+    using Window::addAndMakeVisible, Window::repaint, Window::setLookAndFeel, Window::setMouseCursor, Window::setSize;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -148,11 +168,10 @@ protected:
     /** With a gesture around it, as for a click. */
     void set (const juce::String& id, float plainValue);
 
-    const Options options;
+    const BoardOptions options;
     const Palette& palette;
 
 private:
-    class Arrow;
     struct Knob
     {
         juce::String id, label;
@@ -188,11 +207,25 @@ private:
     std::vector<Switch> switches;
     std::vector<Menu> menus;
     std::vector<Placed> placed;
-    std::vector<std::unique_ptr<Arrow>> arrows;         // earlier, later for each pedal
+    std::vector<std::unique_ptr<juce::Button>> arrows;  // earlier, later for each pedal
     std::unique_ptr<juce::Button> clearClips;
     int laidOut = -1, dragged = -1, dropSlot = -1;      // dropSlot >= 0 while dragging
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Board)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BasicBoard)
 };
+
+/** For BoardPanel: a plain component. */
+struct PanelWindow : juce::Component
+{
+    explicit PanelWindow (juce::AudioProcessor&) {}
+};
+
+extern template class BasicBoard<juce::AudioProcessorEditor>;
+extern template class BasicBoard<PanelWindow>;
+
+/** The whole window of a plug-in. */
+using Board = BasicBoard<juce::AudioProcessorEditor>;
+/** The same as a part of another window: a tab, a page. */
+using BoardPanel = BasicBoard<PanelWindow>;
 
 } // namespace ped

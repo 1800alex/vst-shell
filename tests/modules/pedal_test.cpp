@@ -60,9 +60,10 @@ ped::Board::Options options (bool reorder = true)
     return o;
 }
 
-struct Board : ped::Board
+template <typename Base> struct Pedals : Base
 {
-    Board (Processor& p, Options o) : ped::Board (p, p.state, p.levels, std::move (o))
+    using Base::knob, Base::button, Base::choice;
+    Pedals (Processor& p, ped::BoardOptions o) : Base (p, p.state, p.levels, std::move (o))
     {
         knob ("a", "ALPHA", 130, 104);
         knob ("b", "BETA", 410, 104);
@@ -78,6 +79,7 @@ struct Board : ped::Board
     String dark, clicked;
     bool takes = false;
 };
+using Board = Pedals<ped::Board>;
 
 template <typename T> T* find (Component& c, const String& title)
 {
@@ -235,6 +237,22 @@ TEST_CASE ("the clip lamps are cleared by a click")
     CHECK (p.levels.clips().inDb > 3.0f);
     clear->onClick();
     CHECK (p.levels.clips().inDb == Catch::Approx (0.0f));
+}
+
+TEST_CASE ("a board inside another window is the same board")
+{
+    Processor p;
+    Pedals<ped::BoardPanel> panel (p, options());
+    CHECK (dynamic_cast<AudioProcessorEditor*> (static_cast<Component*> (&panel)) == nullptr);
+    CHECK (panel.getBounds() == Rectangle<int> (1000, 620 + ped::Board::stripHeight));
+    {
+        Board window (p, options());
+        CHECK (same (shot (panel), shot (window)));
+    }
+    find<Button> (panel, "Move A later")->onClick();
+    CHECK (ped::chain::order (3, (int) p.plain ("order")) == ped::chain::Order { 1, 0, 2 });
+    drag (panel, { 690, 440 }, { 40, 440 });
+    CHECK (ped::chain::order (3, (int) p.plain ("order")) == ped::chain::Order { 2, 1, 0 });
 }
 
 TEST_CASE ("a palette recolours the look")

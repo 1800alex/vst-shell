@@ -3,12 +3,14 @@
 #include "ShellPage.cpp"
 #include "RenderedPages.cpp"
 #include "MidiPage.cpp"
+#include "PedalsPage.cpp"
+#include "CurvePage.cpp"
 
 //==============================================================================
 //==============================================================================
 const juce::StringArray& GalleryEditor::pageNames()
 {
-    static const juce::StringArray names { "ST Shell", "Vintage", "Modern", "Gallery", "MIDI" };
+    static const juce::StringArray names { "ST Shell", "Vintage", "Modern", "Gallery", "MIDI", "Pedals", "Curve" };
     return names;
 }
 
@@ -36,7 +38,16 @@ void GalleryEditor::showPage (int i)
     proc.uiState.setProperty ("page", i, nullptr);
     auto& kit = shared->kit;
     page.reset();
-    page = i == 0 ? makeShellPage (proc) : i == 1 ? makeVintagePage (proc, kit) : i == 2 ? makeModernPage (proc, kit) : i == 3 ? makeGalleryPage (proc, kit) : makeMidiPage (proc, kit);
+    switch (i)
+    {
+        case 0: page = makeShellPage (proc); break;
+        case 1: page = makeVintagePage (proc, kit); break;
+        case 2: page = makeModernPage (proc, kit); break;
+        case 3: page = makeGalleryPage (proc, kit); break;
+        case 4: page = makeMidiPage (proc, kit); break;
+        case 5: page = makePedalsPage (proc, kit); break;
+        default: page = makeCurvePage (proc, kit); break;
+    }
     for (int t = 0; t < tabs.size(); ++t) tabs[t]->setToggleState (t == i, juce::dontSendNotification);
     getContent().addAndMakeVisible (*page);
     page->setBounds (0, headerHeight + 40, designWidth, designHeight - headerHeight - 40);

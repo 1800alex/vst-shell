@@ -142,6 +142,94 @@ int main (int argc, char** argv)
         CHECK (! third.running);
     }
 
+    {   // the pedals: each switch and the order are heard
+        const auto render = [] (std::vector<std::pair<const char*, float>> values, const crv::Curve* curve = nullptr, juce::MidiBuffer midi = {})
+        {
+            GalleryProcessor q;
+            q.setNonRealtime (true);                    // controllers arrive in the block
+            for (const auto& [id, v] : values) { auto& x = q.param (id); x.setValueNotifyingHost (x.convertTo0to1 (v)); }
+            if (curve != nullptr) q.setCurve (*curve);
+            q.prepareToPlay (48000, 512);
+            juce::AudioBuffer<float> b (2, 512), all (2, 512 * 250);
+            for (int k = 0; k < 250; ++k)
+            {
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float t = (float) (k * 512 + i) / 48000.0f;
+                    b.setSample (0, i, 0.3f * std::sin (1382.3f * t));
+                    b.setSample (1, i, 0.2f * std::sin (2073.5f * t));
+                }
+                q.processBlock (b, midi);
+                midi.clear();
+                for (int c = 0; c < 2; ++c) all.copyFrom (c, k * 512, b, c, 0, 512);
+            }
+            return all;
+        };
+        const auto apart = [] (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+        {
+            float d = 0;
+            for (int c = 0; c < 2; ++c) for (int i = 24000; i < a.getNumSamples(); ++i) d = juce::jmax (d, std::abs (a.getSample (c, i) - b.getSample (c, i)));
+            return d;
+        };
+        const std::vector<std::pair<const char*, float>> base { { "drive", 24.0f }, { "tone", 60.0f }, { "width", 170.0f } };
+        const auto with = [&] (const char* id, float v) { auto x = base; x.push_back ({ id, v }); return x; };
+        const auto plain = render (base);
+        CHECK (apart (plain, render (base)) < 1.0e-6f);
+        for (const auto* id : { "driveOn", "widthOn", "toneOn" }) CHECK (apart (plain, render (with (id, 0.0f))) > 0.01f);
+        CHECK (apart (plain, render (with ("order", 5.0f))) > 0.01f);        // the tone before the drive
+
+        // a controller learnt for the drive switch: off at 0
+        GalleryProcessor q;
+        q.setNonRealtime (true);
+        q.prepareToPlay (48000, 64);
+        CHECK (q.acceptsMidi());
+        q.midiLearn.learn ("driveOn");
+        juce::AudioBuffer<float> b (2, 64);
+        b.clear();
+        juce::MidiBuffer cc;
+        cc.addEvent (juce::MidiMessage::controllerEvent (1, 80, 0), 0);
+        q.processBlock (b, cc);
+        CHECK (q.apvts.getRawParameterValue ("driveOn")->load() < 0.5f);
+        q.midiLearn.bind ("width", 81);                 // (tells the session, too)
+
+        // the curve: heard only when it is on, one step to undo, saved with the session
+        const crv::Curve up { { { 0, 0 }, { 1, 1 } } }, flat { { { 0, 0 }, { 1, 0 } } };
+        auto on = base;
+        on.push_back ({ "curveOn", 1.0f });
+        on.push_back ({ "curveDepth", 24.0f });
+        CHECK (apart (render (base, &up), plain) < 1.0e-6f);
+        CHECK (apart (render (on, &flat), plain) < 1.0e-4f);
+        CHECK (apart (render (on, &up), plain) > 0.01f);
+        const auto was = q.getCurve();
+        q.editCurve (was, up);
+        CHECK (q.getCurve() == up);
+        CHECK (q.undoManager.getUndoDescription() == "Curve");
+        q.undoLastStep();
+        CHECK (q.getCurve() == was);
+        q.redoLastStep();
+        CHECK (q.getCurve() == up);
+        juce::MemoryBlock state;
+        q.getStateInformation (state);
+        GalleryProcessor r, thread;
+        r.setStateInformation (state.getData(), (int) state.getSize());
+        CHECK (crv::encode (r.getCurve()) == crv::encode (up));
+        CHECK (r.midiLearn.controllerOf ("driveOn") == 80 && r.midiLearn.controllerOf ("width") == 81);
+        std::thread ([&] { thread.setStateInformation (state.getData(), (int) state.getSize()); }).join();
+        CHECK (thread.midiLearn.controllerOf ("driveOn") == 80);             // at once, for a render
+        CHECK (thread.takeSession());
+        thread.stateRestored();
+        CHECK (crv::encode (thread.getCurve()) == crv::encode (up));
+
+        // it goes round once a bar, also without the transport: at 100 bpm a bar is 2.4 s
+        r.prepareToPlay (48000, 512);
+        juce::AudioBuffer<float> c (2, 512);
+        juce::MidiBuffer none;
+        const double from = r.curvePosition;
+        for (int k = 0; k < 75; ++k) { c.clear(); r.processBlock (c, none); }
+        const double moved = r.curvePosition - from;
+        CHECK (std::abs (moved - std::floor (moved) - 75 * 512 / 48000.0 / 2.4) < 0.001);
+    }
+
     p.prepareToPlay (48000, 512);
     TestSignal signal;
     signal.run (p, 60);

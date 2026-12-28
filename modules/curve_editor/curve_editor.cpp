@@ -5,6 +5,33 @@
 namespace crv
 {
 
+juce::String encode (const Curve& c)
+{
+    juce::String s ("crv1|" + juce::String ((int) c.shape) + "|");
+    for (const auto& p : c.points) s << juce::String (p.x, 9) << "," << juce::String (p.y, 9) << ";";
+    return s;
+}
+
+std::optional<Curve> decode (const juce::String& text)
+{
+    const auto parts = juce::StringArray::fromTokens (text, "|", {});
+    if (parts.size() != 3 || parts[0] != "crv1" || parts[1].length() != 1 || ! parts[1].containsOnly ("0123")) return {};
+    Curve c { {}, (Shape) parts[1].getIntValue() };
+    for (const auto& row : juce::StringArray::fromTokens (parts[2], ";", {}))
+    {
+        if (row.isEmpty()) continue;
+        const auto xy = juce::StringArray::fromTokens (row, ",", {});
+        if (xy.size() != 2) return {};
+        for (const auto& v : xy) if (v.isEmpty() || ! v.containsOnly ("0123456789.") || v.getDoubleValue() > 1.0) return {};
+        const Point p { xy[0].getDoubleValue(), xy[1].getDoubleValue() };
+        if (! c.points.empty() && p.x <= c.points.back().x) return {};
+        c.points.push_back (p);
+    }
+    if (c.points.size() < 2 || c.points.size() > Curve::maxPoints) return {};
+    return c;
+}
+
+//==============================================================================
 static constexpr float reach = 9.0f;                    // from a point's middle, in pixels
 
 CurveEditor::CurveEditor() { setTitle ("Curve"); }

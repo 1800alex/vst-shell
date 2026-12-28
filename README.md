@@ -35,7 +35,7 @@ Reference plugin: [ST Sat](https://github.com/davidstokarski/st-sat). Also built
 
 ## Optional modules
 
-Linked only by plug-ins that ask for them, and independent of `st_shell`. [`examples/RenderedGallery`](examples/RenderedGallery) shows the first three.
+Linked only by plug-ins that ask for them, and independent of `st_shell`. [`examples/RenderedGallery`](examples/RenderedGallery) shows all of them.
 
 | Module | Contents |
 |---|---|

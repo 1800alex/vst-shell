@@ -30,7 +30,7 @@ After changing the shell, rebuild and test both plugins.
 | [docs/LINUX.md](docs/LINUX.md) | The same for Linux, and what is different there (message threads). |
 
 `examples/MinimalPlugin` is the smallest complete plugin using the shell — copy it to start.
-`examples/RenderedGallery` shows the optional modules: rendered controls, MIDI editor, undo.
+`examples/RenderedGallery` shows the optional modules, a page or more for each: rendered controls, MIDI editor, undo, pedals with MIDI Learn, curve.
 
 ## Non-negotiables
 

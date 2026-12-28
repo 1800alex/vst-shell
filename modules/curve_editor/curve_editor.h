@@ -25,6 +25,10 @@
 namespace crv
 {
 
+/** A curve as text, for a plug-in's state. decode() takes nothing that is damaged. */
+juce::String encode (const Curve&);
+std::optional<Curve> decode (const juce::String&);
+
 /** A click adds a point or takes hold of one, a drag moves it, a right click removes it. */
 class CurveEditor : public juce::Component
 {
