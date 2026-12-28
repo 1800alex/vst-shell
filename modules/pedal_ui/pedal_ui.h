@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-/** How to use it: docs/PEDAL_UI.md. Vector drawing only, and nothing from st_shell. LevelMeter.h and ChainOrder.h need no JUCE:
+/** How to use it: docs/PEDAL_UI.md. Nothing from st_shell. LevelMeter.h and ChainOrder.h need no JUCE:
     a processor and its tests can include them alone. */
 namespace ped
 {
@@ -39,7 +39,7 @@ struct Palette
 };
 
 //==============================================================================
-/** The parts, for paintPedal() and for windows that don't use Board. */
+/** The parts in the Classic style, for windows that don't use Board. */
 namespace paint
 {
 void body (juce::Graphics&, juce::Rectangle<float>, juce::Colour top, juce::Colour bottom, juce::Colour face, juce::Colour rim);
@@ -56,7 +56,7 @@ juce::Rectangle<float> clipLamps (juce::Rectangle<float> meters);
 inline constexpr int meterWidth = 100;
 
 //==============================================================================
-/** How Look draws a toggle button. */
+/** The kinds of toggle button. */
 enum class Style
 {
     foot,                                               // the big metal one
@@ -66,16 +66,6 @@ enum class Style
 };
 void setStyle (juce::Button&, Style);
 
-/** Knobs with a ring of ticks and the switches above. */
-class Look : public juce::LookAndFeel_V4
-{
-public:
-    Palette palette;
-    void drawRotarySlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
-    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool, bool) override;
-};
-
-//==============================================================================
 struct Pedal
 {
     juce::String name;
@@ -83,6 +73,80 @@ struct Pedal
     juce::Colour top, bottom, face;
 };
 
+//==============================================================================
+/** How everything on a pedal is drawn. A board has one, and can change it at any time: positions and behaviour are the board's.
+    Flat and Classic are here, the pictures of rendered_ui in rendered_skin.h, ST Shell's look in modules/st_pedal_skin.
+    For one of your own, derive from the nearest and override what differs. */
+class Skin
+{
+public:
+    virtual ~Skin() = default;
+    virtual juce::String name() const = 0;
+
+    /** The colours for what lies on a pedal: ink that can be read on its body. The strip and the background keep the board's. */
+    virtual Palette onPedal (const Palette& p) const { return p; }
+    virtual float corner() const { return 20.0f; }
+    virtual juce::Colour menuFill (const Pedal& p) const { return p.face; }
+
+    virtual void body (juce::Graphics&, const Pedal&, const Palette&) = 0;
+    /** `position` is 0..1, between the angles `from` and `to`. */
+    virtual void knob (juce::Graphics&, juce::Rectangle<float>, float position, float from, float to, const Palette&) = 0;
+    virtual void toggle (juce::Graphics&, juce::Rectangle<float>, Style, bool on, bool down, const juce::String& words, const Palette&) = 0;
+    virtual void lamp (juce::Graphics&, float x, float y, bool lit, juce::Colour, const Palette&) = 0;
+    virtual void text (juce::Graphics&, const juce::String&, float centreX, float centreY, float size, juce::Colour, float spacing);
+    /** A small screen for a drawing, which is then made in the palette's accent and dim. */
+    virtual void window (juce::Graphics&, juce::Rectangle<float>, const Palette&);
+    /** IN and OUT with clip lamps, where paint::clipLamps() says. */
+    virtual void meters (juce::Graphics&, juce::Rectangle<float>, const Display&, Clips, const Palette&);
+
+    /** The typeface. Unset: the system's bold sans serif. */
+    std::function<juce::Font (float size, float spacing)> font;
+
+protected:
+    juce::Font makeFont (float size, float spacing) const;
+    /** The slot of a meter, filled up to `y`, with a mark at 0 dB. */
+    virtual void meterBar (juce::Graphics&, juce::Rectangle<float> track, float y, float zero, const Palette&);
+};
+
+/** The pedals' own: one colour each, no shadows, no shine, cream ink. */
+class Flat : public Skin
+{
+public:
+    juce::String name() const override { return "Flat"; }
+    Palette onPedal (const Palette&) const override;
+    float corner() const override { return 14.0f; }
+    juce::Colour menuFill (const Pedal&) const override;
+    void body (juce::Graphics&, const Pedal&, const Palette&) override;
+    void knob (juce::Graphics&, juce::Rectangle<float>, float, float, float, const Palette&) override;
+    void toggle (juce::Graphics&, juce::Rectangle<float>, Style, bool, bool, const juce::String&, const Palette&) override;
+    void lamp (juce::Graphics&, float, float, bool, juce::Colour, const Palette&) override;
+
+    static juce::Colour colourOf (const Pedal&);
+};
+
+/** Painted metal: shaded bodies with a rim, cream knobs in a ring of ticks, glowing lamps. The functions of paint::. */
+class Classic : public Skin
+{
+public:
+    juce::String name() const override { return "Classic"; }
+    void body (juce::Graphics&, const Pedal&, const Palette&) override;
+    void knob (juce::Graphics&, juce::Rectangle<float>, float, float, float, const Palette&) override;
+    void toggle (juce::Graphics&, juce::Rectangle<float>, Style, bool, bool, const juce::String&, const Palette&) override;
+    void lamp (juce::Graphics&, float, float, bool, juce::Colour, const Palette&) override;
+    void meters (juce::Graphics&, juce::Rectangle<float>, const Display&, Clips, const Palette&) override;
+};
+
+/** Lets a skin draw JUCE's sliders and toggle buttons. */
+class Look : public juce::LookAndFeel_V4
+{
+public:
+    Palette palette;
+    std::shared_ptr<Skin> skin = std::make_shared<Classic>();
+    void drawRotarySlider (juce::Graphics&, int, int, int, int, float, float, float, juce::Slider&) override;
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool, bool) override;
+};
+
+//==============================================================================
 /** The words under a knob, measured from its lower edge. */
 struct Captions
 {
@@ -100,6 +164,7 @@ struct BoardOptions
     int knobSize = 92;
     int framesPerSecond = 15;
     Captions captions;
+    std::shared_ptr<Skin> skin;                         // empty: Flat
 };
 
 /** A control whose right clicks can be taken. JUCE's buttons would be pressed by them, and its sliders turned. */
@@ -135,6 +200,10 @@ public:
 
     using Window::addAndMakeVisible, Window::repaint, Window::setLookAndFeel, Window::setMouseCursor, Window::setSize;
 
+    /** Another look, at once. Null: Flat. */
+    void setSkin (std::shared_ptr<Skin>);
+    Skin& getSkin() const { return *look.skin; }
+
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -142,6 +211,11 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
 
 protected:
+    // the skin's, for paintPedal() and paintBoard()
+    void lamp (juce::Graphics& g, float x, float y, bool lit) { look.skin->lamp (g, x, y, lit, palette.lamp, palette); }
+    void window (juce::Graphics& g, juce::Rectangle<float> r) { look.skin->window (g, r, palette); }
+    void text (juce::Graphics& g, const juce::String& s, float centreX, float centreY, float size, juce::Colour c, float spacing = 0.06f) { look.skin->text (g, s, centreX, centreY, size, c, spacing); }
+
     // the controls, by the middle of each
     juce::Slider& knob (const juce::String& id, const juce::String& label, int x, int y);
     juce::ToggleButton& button (const juce::String& id, const juce::String& title, int x, int y, int size, Style = Style::foot);
@@ -169,7 +243,7 @@ protected:
     void set (const juce::String& id, float plainValue);
 
     const BoardOptions options;
-    const Palette& palette;
+    const Palette& palette;                             // in paintPedal() the skin's onPedal(), else the board's
 
 private:
     struct Knob
@@ -180,7 +254,7 @@ private:
         std::unique_ptr<State::SliderAttachment> attachment;
     };
     struct Switch { std::unique_ptr<juce::ToggleButton> button; std::unique_ptr<State::ButtonAttachment> attachment; };
-    struct Menu { std::unique_ptr<juce::ComboBox> box; std::unique_ptr<State::ComboBoxAttachment> attachment; };
+    struct Menu { std::unique_ptr<juce::ComboBox> box; std::unique_ptr<State::ComboBoxAttachment> attachment; int pedal; };
     struct Placed { juce::Component* component; juce::Rectangle<int> bounds; int pedal; };
 
     void timerCallback() override;
@@ -195,12 +269,14 @@ private:
     int pedalAt (juce::Point<float>) const;
     juce::Rectangle<int> now (const Placed&) const;
     void paintStrip (juce::Graphics&);
+    void colourMenus();
     void paintCaptions (juce::Graphics&, int pedal);
 
     State& state;
     LevelMeter& levels;
     Display shown;
     Look look;
+    Palette current;
     std::vector<float> widths;
     float gap = 0;
     std::vector<Knob> knobs;

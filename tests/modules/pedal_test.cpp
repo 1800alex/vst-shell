@@ -72,7 +72,9 @@ template <typename Base> struct Pedals : Base
         button ("onC", "C engage", 690, 520, 84);
         choice ("mode", "Mode", { 600, 200, 100, 26 });
     }
-    void paintPedal (Graphics&, int pedal) override { painted.push_back (pedal); }
+    void paintPedal (Graphics& g, int pedal) override { painted.push_back (pedal); inPedal = this->palette.text; this->lamp (g, 130.0f, 460.0f, true); }
+    using Base::palette;
+    Colour inPedal;
     bool isLit (const String& id) const override { return id != dark; }
     bool rightClick (const String& id, Component&) override { clicked = id; return takes; }
     std::vector<int> painted;
@@ -253,6 +255,55 @@ TEST_CASE ("a board inside another window is the same board")
     CHECK (ped::chain::order (3, (int) p.plain ("order")) == ped::chain::Order { 1, 0, 2 });
     drag (panel, { 690, 440 }, { 40, 440 });
     CHECK (ped::chain::order (3, (int) p.plain ("order")) == ped::chain::Order { 2, 1, 0 });
+}
+
+TEST_CASE ("a board changes its skin in place, and starts flat")
+{
+    Processor p;
+    Board b (p, options());
+    CHECK (b.getSkin().name() == "Flat");
+    const auto flat = shot (b);
+    auto* knob = find<Slider> (b, "ALPHA");
+    const auto where = knob->getBounds();
+    const auto menu = find<ComboBox> (b, "Mode")->findColour (ComboBox::backgroundColourId);
+
+    struct Red : ped::Flat                              // one of one's own: only what differs
+    {
+        String name() const override { return "Red"; }
+        ped::Palette onPedal (const ped::Palette& p) const override { auto q = p; q.text = Colours::red; return q; }
+        void lamp (Graphics&, float, float, bool, Colour, const ped::Palette&) override { ++lamps; }
+        int lamps = 0;
+    };
+    const auto red = std::make_shared<Red>();
+    b.setSkin (red);
+    CHECK_FALSE (same (flat, shot (b)));
+    CHECK (red->lamps > 0);                             // lamp() in paintPedal() is the skin's
+    CHECK (b.inPedal == Colours::red);                  // and so is the palette there ...
+    CHECK (b.palette.text == ped::Palette().text);      // ... but not beside the pedals
+
+    struct Shine : ped::Flat                            // a shadow or a glow may reach beyond the control
+    {
+        void knob (Graphics& g, Rectangle<float> r, float, float, float, const ped::Palette&) override { g.setColour (Colours::lime); g.fillRect (r.expanded (10)); }
+    };
+    b.setSkin (std::make_shared<Shine>());
+    CHECK (shot (b).getPixelAt (where.getX() - 5, where.getCentreY()) == Colours::lime);
+
+    b.setSkin (std::make_shared<ped::Classic>());
+    CHECK (b.getSkin().name() == "Classic");
+    CHECK_FALSE (same (flat, shot (b)));
+    CHECK (find<ComboBox> (b, "Mode")->findColour (ComboBox::backgroundColourId) != menu);
+    CHECK (find<Slider> (b, "ALPHA") == knob);
+    CHECK (knob->getBounds() == where);
+    find<Button> (b, "Move A later")->onClick();
+    CHECK (knob->getX() == where.getX() + 330);
+    find<Button> (b, "Move A earlier")->onClick();
+    b.setSkin (nullptr);                                // the pedals' own
+    CHECK (same (flat, shot (b)));
+
+    auto o = options();
+    o.skin = std::make_shared<ped::Classic>();
+    Board classic (p, o);
+    CHECK (classic.getSkin().name() == "Classic");
 }
 
 TEST_CASE ("a palette recolours the look")

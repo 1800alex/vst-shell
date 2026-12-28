@@ -83,6 +83,7 @@ modules/midi_editor/       optional: piano roll, MIDI files, player (namespace m
 modules/edit_history/      optional: undo / redo, one header without JUCE (namespace edit)
 modules/pedal_ui/          optional: a window of stomp boxes (namespace ped)
 modules/midi_learn/        optional: controllers for parameters (namespace learn)
+modules/st_pedal_skin/     one header: pedal_ui in the shell's look, for plug-ins that link both
 modules/curve_editor/      optional: curves drawn with the mouse (namespace crv)
 resources/rendered/        the rendered controls' pictures; tools/blender/ makes them
 resources/fonts/           Inter (OFL), embedded via STShellBinary

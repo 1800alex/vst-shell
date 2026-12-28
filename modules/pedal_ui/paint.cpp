@@ -140,8 +140,23 @@ void setStyle (juce::Button& b, Style s) { b.getProperties().set (styleProperty,
 
 void Look::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider&)
 {
-    const auto c = Rectangle<int> (x, y, w, h).toFloat().getCentre();
-    const float outer = (float) juce::jmin (w, h) * 0.5f - 2.0f, r = outer * 0.76f, q = r * 0.78f, angle = a0 + pos * (a1 - a0);
+    skin->knob (g, Rectangle<int> (x, y, w, h).toFloat(), pos, a0, a1, palette);
+}
+
+void Look::drawToggleButton (Graphics& g, juce::ToggleButton& b, bool, bool)
+{
+    skin->toggle (g, b.getLocalBounds().toFloat(), (Style) (int) b.getProperties().getWithDefault (styleProperty, (int) Style::small), b.getToggleState(), b.isDown(), b.getButtonText(), palette);
+}
+
+//==============================================================================
+void Classic::body (Graphics& g, const Pedal& p, const Palette& palette) { paint::body (g, p.box, p.top, p.bottom, p.face, palette.accent); }
+void Classic::lamp (Graphics& g, float x, float y, bool lit, Colour colour, const Palette&) { paint::lamp (g, x, y, lit, colour); }
+void Classic::meters (Graphics& g, Rectangle<float> box, const Display& d, Clips clips, const Palette& palette) { paint::meters (g, box, d, clips, palette); }
+
+void Classic::knob (Graphics& g, Rectangle<float> area, float pos, float a0, float a1, const Palette& palette)
+{
+    const auto c = area.getCentre();
+    const float outer = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 2.0f, r = outer * 0.76f, q = r * 0.78f, angle = a0 + pos * (a1 - a0);
     for (int i = 0; i <= 20; ++i)                       // the ring is lit up to the knob's position
     {
         const float t = (float) i / 20.0f, a = a0 + t * (a1 - a0);
@@ -158,15 +173,13 @@ void Look::drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
     g.drawLine ({ c.getPointOnCircumference (r * 0.3f, angle), c.getPointOnCircumference (r * 0.95f, angle) }, 4.0f);
 }
 
-void Look::drawToggleButton (Graphics& g, juce::ToggleButton& b, bool, bool)
+void Classic::toggle (Graphics& g, Rectangle<float> area, Style style, bool isOn, bool down, const juce::String& words, const Palette& palette)
 {
-    const auto area = b.getLocalBounds().toFloat();
     const auto c = area.getCentre();
-    const bool isOn = b.getToggleState();
-    switch ((Style) (int) b.getProperties().getWithDefault (styleProperty, (int) Style::small))
+    switch (style)
     {
         case Style::foot:
-            paint::footswitch (g, area, b.isDown());
+            paint::footswitch (g, area, down);
             break;
 
         case Style::slide:
@@ -188,7 +201,7 @@ void Look::drawToggleButton (Graphics& g, juce::ToggleButton& b, bool, bool)
             g.fillRoundedRectangle (r, 8);
             g.setColour (isOn ? palette.pointer : palette.dim);
             g.setFont (bold (17));
-            g.drawText (b.getButtonText(), r, juce::Justification::centred);
+            g.drawText (words, r, juce::Justification::centred);
             break;
         }
         case Style::small:

@@ -49,10 +49,11 @@ struct ClearClips : juce::Button
 //==============================================================================
 template <typename W>
 BasicBoard<W>::BasicBoard (juce::AudioProcessor& p, State& s, LevelMeter& l, BoardOptions o)
-    : W (p), options (std::move (o)), palette (options.palette), state (s), levels (l)
+    : W (p), options (std::move (o)), palette (current), state (s), levels (l), current (options.palette)
 {
     jassert (! options.pedals.empty());
-    look.palette = palette;
+    look.skin = options.skin != nullptr ? options.skin : std::make_shared<Flat>();
+    look.palette = look.skin->onPedal (options.palette);
     setLookAndFeel (&look);
     for (const auto& pedal : options.pedals) widths.push_back (pedal.box.getWidth());
     if (count() > 1) gap = options.pedals[1].box.getX() - options.pedals[0].box.getRight();
@@ -61,7 +62,7 @@ BasicBoard<W>::BasicBoard (juce::AudioProcessor& p, State& s, LevelMeter& l, Boa
         for (int pedal = 0; pedal < count(); ++pedal)
             for (int dir : { -1, 1 })
             {
-                auto a = std::make_unique<OrderArrow> (palette, dir);
+                auto a = std::make_unique<OrderArrow> (options.palette, dir);
                 a->setTitle ("Move " + options.pedals[(size_t) pedal].name + (dir < 0 ? " earlier" : " later"));
                 a->setTooltip (a->getTitle());
                 a->onClick = [this, pedal, dir] { setOrder (chain::step (count(), order(), pedal, dir)); };
@@ -103,6 +104,7 @@ juce::Slider& BasicBoard<W>::knob (const juce::String& id, const juce::String& l
     slider->rightClick = [this, id, s = slider.get()] { return rightClick (id, *s); };
     slider->setRotaryParameters (juce::degreesToRadians (-140.0f), juce::degreesToRadians (140.0f), true);
     slider->setTitle (label);
+    slider->setPaintingIsUnclipped (true);              // a skin's shadow or glow may reach beyond it
     place (*slider, juce::Rectangle<int> (options.knobSize, options.knobSize).withCentre ({ x, y }));
     auto attachment = std::make_unique<State::SliderAttachment> (state, id, *slider);
     knobs.push_back ({ id, label, x, y, pedalAsBuilt ({ x, y }), std::move (slider), std::move (attachment) });
@@ -116,6 +118,7 @@ juce::ToggleButton& BasicBoard<W>::button (const juce::String& id, const juce::S
     b->rightClick = [this, id, c = b.get()] { return rightClick (id, *c); };
     setStyle (*b, style);
     b->setTitle (title);
+    b->setPaintingIsUnclipped (true);
     place (*b, juce::Rectangle<int> (size, size).withCentre ({ x, y }));
     auto attachment = std::make_unique<State::ButtonAttachment> (state, id, *b);
     switches.push_back ({ std::move (b), std::move (attachment) });
@@ -128,6 +131,7 @@ juce::ToggleButton& BasicBoard<W>::push (const juce::String& title, int x, int y
     auto b = std::make_unique<juce::ToggleButton>();
     setStyle (*b, Style::foot);
     b->setTitle (title);
+    b->setPaintingIsUnclipped (true);
     b->setClickingTogglesState (false);
     b->setTriggeredOnMouseDown (true);
     b->onClick = std::move (f);
@@ -144,14 +148,34 @@ juce::ComboBox& BasicBoard<W>::choice (const juce::String& id, const juce::Strin
     box->addItemList (state.getParameter (id)->getAllValueStrings(), 1);
     box->setTitle (title);
     const int pedal = pedalAsBuilt (bounds.getCentre());
-    box->setColour (juce::ComboBox::backgroundColourId, pedal >= 0 ? options.pedals[(size_t) pedal].face : palette.background);
-    box->setColour (juce::ComboBox::textColourId, palette.text);
-    box->setColour (juce::ComboBox::outlineColourId, palette.accent.withAlpha (0.6f));
-    box->setColour (juce::ComboBox::arrowColourId, palette.accent);
     place (*box, bounds);
     auto attachment = std::make_unique<State::ComboBoxAttachment> (state, id, *box);
-    menus.push_back ({ std::move (box), std::move (attachment) });
+    menus.push_back ({ std::move (box), std::move (attachment), pedal });
+    colourMenus();
     return *menus.back().box;
+}
+
+template <typename W>
+void BasicBoard<W>::colourMenus()
+{
+    for (auto& m : menus)
+    {
+        m.box->setColour (juce::ComboBox::backgroundColourId, m.pedal >= 0 ? look.skin->menuFill (options.pedals[(size_t) m.pedal]) : options.palette.background);
+        const auto& p = m.pedal >= 0 ? look.palette : options.palette;
+        m.box->setColour (juce::ComboBox::textColourId, p.text);
+        m.box->setColour (juce::ComboBox::outlineColourId, p.accent.withAlpha (0.6f));
+        m.box->setColour (juce::ComboBox::arrowColourId, p.accent);
+    }
+}
+
+template <typename W>
+void BasicBoard<W>::setSkin (std::shared_ptr<Skin> s)
+{
+    look.skin = s != nullptr ? std::move (s) : std::make_shared<Flat>();
+    look.palette = look.skin->onPedal (options.palette);
+    colourMenus();
+    for (const auto& p : placed) p.component->repaint();
+    repaint();
 }
 
 template <typename W>
@@ -267,7 +291,7 @@ void BasicBoard<W>::paintStrip (juce::Graphics& g)
         const float cx = x[p] + 0.5f * widths[p];
         g.setColour (palette.accent);
         g.fillEllipse (cx - 13, stripY - 13, 26, 26);
-        paint::text (g, juce::String (slot + 1), cx, stripY, 15, palette.background, 0.0f);
+        text (g, juce::String (slot + 1), cx, stripY, 15, palette.background, 0.0f);
         if (slot == 0) continue;
         const float gx = x[p] - 0.5f * gap, half = juce::jmin (9.0f, 0.4f * gap);
         juce::Path arrow;
@@ -286,8 +310,8 @@ void BasicBoard<W>::paintCaptions (juce::Graphics& g, int pedal)
         if (k.pedal != pedal) continue;
         const bool lit = isLit (k.id);
         const float below = (float) k.y + (float) options.knobSize * 0.5f;
-        paint::text (g, k.label, (float) k.x, below + c.labelY, c.labelSize, lit ? palette.text : palette.dim, c.labelSpacing);
-        if (c.values) paint::text (g, valueText (k.id), (float) k.x, below + c.valueY, c.valueSize, lit ? palette.accent : palette.dim, 0.0f);
+        text (g, k.label, (float) k.x, below + c.labelY, c.labelSize, lit ? palette.text : palette.dim, c.labelSpacing);
+        if (c.values) text (g, valueText (k.id), (float) k.x, below + c.valueY, c.valueSize, lit ? palette.accent : palette.dim, 0.0f);
     }
 }
 
@@ -295,7 +319,7 @@ template <typename W>
 void BasicBoard<W>::paint (juce::Graphics& g)
 {
     g.fillAll (palette.background);
-    if (! options.meter.isEmpty()) paint::meters (g, options.meter.translated (0, (float) top()), shown, levels.clips(), palette);
+    if (! options.meter.isEmpty()) look.skin->meters (g, options.meter.translated (0, (float) top()), shown, levels.clips(), look.palette);
     if (canMove()) paintStrip (g);
     paintBoard (g);
 
@@ -303,8 +327,8 @@ void BasicBoard<W>::paint (juce::Graphics& g)
     {
         const juce::Graphics::ScopedSaveState saved (g);
         g.addTransform (juce::AffineTransform::translation (shift (p), (float) top()));
-        const auto& pedal = options.pedals[(size_t) p];
-        paint::body (g, pedal.box, pedal.top, pedal.bottom, pedal.face, palette.accent);
+        const juce::ScopedValueSetter<Palette> inks (current, look.palette, options.palette);
+        look.skin->body (g, options.pedals[(size_t) p], palette);
         paintPedal (g, p);
         paintCaptions (g, p);
     }
@@ -312,7 +336,7 @@ void BasicBoard<W>::paint (juce::Graphics& g)
     if (dragged < 0 || dropSlot < 0) return;            // the pedal being moved, and where it will land
     const auto box = options.pedals[(size_t) dragged].box.translated (shift (dragged), (float) top());
     g.setColour (palette.text.withAlpha (0.9f));
-    g.drawRoundedRectangle (box.reduced (2), 19, 3);
+    g.drawRoundedRectangle (box.reduced (2), look.skin->corner() - 1.0f, 3);
     if (dropSlot == chain::slotOf (count(), order(), dragged)) return;
     const float x = chain::gapX (widths, order(), dragged, dropSlot, options.pedals[0].box.getX(), gap);
     g.setColour (palette.accent);

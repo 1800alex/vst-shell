@@ -42,7 +42,7 @@ Linked only by plug-ins that ask for them, and independent of `st_shell`. [`exam
 | `st::rendered_ui` | 29 controls, lamps, meters, displays and panels rendered in Blender, lit in any colour: `st_add_rendered_kit (STThing ITEMS knob_brass vu_meter)` |
 | `st::midi_editor` | piano roll with controller lanes, five themes and more from JSON, MIDI files, a player for the audio thread |
 | `st::edit_history` | undo / redo with groups, merging and limits; one header, standard library only |
-| `st::pedal_ui` | a window of stomp boxes: knobs, footswitches, lamps, level meters, and pedals to put into another order |
+| `st::pedal_ui` | a window of stomp boxes, flat or in any of the other looks: knobs, footswitches, lamps, level meters, and pedals to put into another order |
 | `st::midi_learn` | MIDI controllers for parameters: learn, forget, save, a menu |
 | `st::curve_editor` | a curve drawn with the mouse, for automation and shapers |
 

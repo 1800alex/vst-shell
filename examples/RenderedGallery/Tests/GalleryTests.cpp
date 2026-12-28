@@ -1,7 +1,8 @@
 // The plug-in as a whole: sound stays sane, state survives, every page opens, draws, and costs little when nothing moves.
 //   RenderedGalleryTests                                    the tests
-//   RenderedGalleryTests --snapshot DIR [name=value ...]    every page as a PNG at 2x; parameters, play=1, theme=Neon, lane=74
+//   RenderedGalleryTests --snapshot DIR [name=value ...]    every page as a PNG at 2x; parameters, play=1, theme=Neon, lane=74, pedals=Vintage
 #include "Editor.h"
+#include "Pages.h"
 #include "TestSignal.h"
 #include <iostream>
 #include <thread>
@@ -16,6 +17,7 @@ static int snapshots (const juce::File& dir, const juce::StringArray& settings)
     {
         const auto key = a.upToFirstOccurrenceOf ("=", false, false), v = a.fromFirstOccurrenceOf ("=", false, false);
         if (key == "theme") p.uiState.setProperty ("midiTheme", v, nullptr);
+        else if (key == "pedals") p.uiState.setProperty ("pedalStyle", v, nullptr);
         else if (key == "lane") p.uiState.setProperty ("lane", v.getIntValue(), nullptr);
         else if (key == "play") p.playing = v.getIntValue() != 0;
         else if (auto* q = p.apvts.getParameter (key)) q->setValueNotifyingHost (q->convertTo0to1 (v.getFloatValue()));
@@ -273,6 +275,39 @@ int main (int argc, char** argv)
         CHECK (magenta < 40);
         set ("drive", 7.5f);
         p.editorBeingDeleted (e.get());
+    }
+    {   // the pedals in every style: all different, none with a missing picture, and the last one is remembered
+        const auto open = [&]
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> e (p.createEditor());
+            auto& editor = dynamic_cast<GalleryEditor&> (*e);
+            editor.relayout();
+            editor.showPage (GalleryEditor::pageNames().indexOf ("Pedals"));
+            for (int f = 0; f < 3; ++f) editor.advance (1.0 / 60.0);
+            const auto im = editor.createComponentSnapshot (editor.getLocalBounds());
+            p.editorBeingDeleted (e.get());
+            return im;
+        };
+        std::vector<juce::Image> seen;
+        const juce::Rectangle<int> pedals (30, 140, 890, 480);
+        for (const auto& name : pedalStyles())
+        {
+            p.uiState.setProperty ("pedalStyle", name, nullptr);
+            const auto im = open();
+            const auto apart = [&] (const juce::Image& other)
+            {
+                int n = 0;
+                for (int y = pedals.getY(); y < pedals.getBottom(); y += 3) for (int x = pedals.getX(); x < pedals.getRight(); x += 3) n += im.getPixelAt (x, y) != other.getPixelAt (x, y);
+                return n;
+            };
+            for (const auto& other : seen) CHECK (apart (other) > 5000);
+            int magenta = 0;
+            for (int y = 0; y < im.getHeight(); ++y) for (int x = 0; x < im.getWidth(); ++x) { const auto c = im.getPixelAt (x, y); magenta += c.getRed() > 140 && c.getBlue() > 140 && c.getGreen() < 60 && std::abs (c.getRed() - c.getBlue()) < 6; }
+            CHECK (magenta < 40);
+            seen.push_back (im);
+        }
+        CHECK (seen.size() == 6);
+        p.uiState.removeProperty ("pedalStyle", nullptr);
     }
     std::cout << (failures == 0 ? "all passed\n" : "FAILURES\n");
     return failures == 0 ? 0 : 1;

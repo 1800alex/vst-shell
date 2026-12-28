@@ -1,27 +1,42 @@
-// Three stomp boxes on a ped::BoardPanel: their order is the order of the sound. Included by Editor.cpp.
-#include <pedal_ui/pedal_ui.h>
+// Three stomp boxes on a ped::BoardPanel: their order is the order of the sound, and their skin can be changed. Included by Editor.cpp.
+#include <pedal_ui/rendered_skin.h>
+#include <st_pedal_skin/st_pedal_skin.h>
+
+const juce::StringArray& pedalStyles()
+{
+    static const juce::StringArray names { "Flat", "Classic", "Vintage", "Modern", "Powder", "ST Shell" };
+    return names;
+}
 
 namespace
 {
+std::shared_ptr<ped::Skin> makeSkin (const juce::String& name, rui::Kit& kit)
+{
+    std::shared_ptr<ped::Skin> s;
+    if (name == "Classic")  return std::make_shared<ped::Classic>();
+    if (name == "ST Shell") return std::make_shared<st::PedalSkin>();
+    if (name == "Vintage")     s = std::make_shared<ped::RenderedSkin> (kit, ped::Finish::vintage());
+    else if (name == "Modern") s = std::make_shared<ped::RenderedSkin> (kit, ped::Finish::modern());
+    else if (name == "Powder") s = std::make_shared<ped::RenderedSkin> (kit, ped::Finish::powder());
+    else                       s = std::make_shared<ped::Flat>();
+    s->font = [] (float size, float spacing) { return st::fonts::make (size, st::fonts::Weight::semibold, spacing); };
+    return s;
+}
+
 class PedalBoard : public ped::BoardPanel
 {
 public:
-    PedalBoard (GalleryProcessor& p, rui::Kit& k) : BoardPanel (p, p.apvts, p.levels, boardOptions()), proc (p), rendered (k, "footswitch")
+    explicit PedalBoard (GalleryProcessor& p) : BoardPanel (p, p.apvts, p.levels, boardOptions()), proc (p)
     {
         knob ("drive", "DRIVE", 112, 96);
         knob ("mix", "MIX", 268, 96);
-        button ("boost", "Boost", 268, 256, 44, ped::Style::small);
-        button ("driveOn", "Drive engage", driveX, 514, 84);
+        button ("boost", "Boost", 268, 232, 44, ped::Style::small);
+        button ("driveOn", "Drive engage", driveX, 484, 84);
         knob ("width", "WIDTH", widthX, 96);
-        button ("widthOn", "Width engage", widthX, 514, 84);
+        button ("widthOn", "Width engage", widthX, 484, 84);
         knob ("tone", "TONE", toneX, 96);
-        // the same switch from the rendered kit, next to the two that the board draws
-        rendered.setTitle ("Tone engage");
-        rendered.rightClick = [this] { return rightClick ("toneOn", rendered); };
-        place (rendered, juce::Rectangle<int> (104, 104).withCentre ({ toneX, 514 }));
+        button ("toneOn", "Tone engage", toneX, 484, 84);
     }
-
-    void advance (const Live& live) { rendered.advance (live.dt); }
 
 private:
     static constexpr int driveX = 190, widthX = 510, toneX = 790;
@@ -32,11 +47,11 @@ private:
         o.width = 1080;
         o.height = 636 - stripHeight;
         o.orderParameter = "order";
-        o.meter = { 950, 18, ped::meterWidth, 560 };
+        o.meter = { 950, 18, ped::meterWidth, 524 };
         const auto& names = GalleryProcessor::pedalNames;
-        o.pedals = { { names[0], { 30, 18, 320, 560 }, juce::Colour (0xff7a4a22), juce::Colour (0xff3d2110), juce::Colour (0xff5c3417) },
-                     { names[1], { 380, 18, 260, 560 }, juce::Colour (0xff4a6288), juce::Colour (0xff212e45), juce::Colour (0xff314260) },
-                     { names[2], { 670, 18, 250, 560 }, juce::Colour (0xff3f6b45), juce::Colour (0xff1b3320), juce::Colour (0xff28492d) } };
+        o.pedals = { { names[0], { 30, 18, 320, 524 }, juce::Colour (0xff7a4a22), juce::Colour (0xff3d2110), juce::Colour (0xff5c3417) },
+                     { names[1], { 380, 18, 260, 524 }, juce::Colour (0xff4a6288), juce::Colour (0xff212e45), juce::Colour (0xff314260) },
+                     { names[2], { 670, 18, 250, 524 }, juce::Colour (0xff3f6b45), juce::Colour (0xff1b3320), juce::Colour (0xff28492d) } };
         return o;
     }
 
@@ -52,7 +67,7 @@ private:
     {
         const auto id = proc.midiLearn.learning();
         const bool learning = id.isNotEmpty();
-        ped::paint::text (g, learning ? "MOVE A CONTROLLER FOR " + proc.param (id).getName (40).toUpperCase() : juce::String ("RIGHT-CLICK: MIDI LEARN"), 962, 30, 11, learning ? palette.accent : palette.dim, 0.03f);
+        text (g, learning ? "MOVE A CONTROLLER FOR " + proc.param (id).getName (40).toUpperCase() : juce::String ("RIGHT-CLICK: MIDI LEARN"), 962, 30, 11, learning ? palette.accent : palette.dim, 0.03f);
     }
 
     void paintPedal (juce::Graphics& g, int pedal) override
@@ -62,16 +77,13 @@ private:
         const int centres[] { driveX, widthX, toneX };
         const auto cx = (float) centres[pedal];
         const bool lit = on (switches[pedal]);
-        const auto window = juce::Rectangle<float> (180, 110).withCentre ({ cx, 332 });
-        g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillRoundedRectangle (window, 10);
-        g.setColour (palette.accent.withAlpha (0.5f));
-        g.drawRoundedRectangle (window, 10, 1.2f);
+        const auto screen = juce::Rectangle<float> (180, 110).withCentre ({ cx, 312 });
+        window (g, screen);
         g.setColour (lit ? palette.accent : palette.dim);
-        g.strokePath (pedal == 0 ? driveArt (window.reduced (14)) : pedal == 1 ? widthArt (window.reduced (14)) : toneArt (window.reduced (14)), juce::PathStrokeType (2.2f));
-        if (pedal == 0) ped::paint::text (g, "BOOST", 268, 228, 12, on ("boost") ? palette.text : palette.dim);
-        ped::paint::text (g, names[pedal], cx, 408, 24, palette.text, 0.18f);
-        ped::paint::lamp (g, cx, 442, lit, palette.lamp);
+        g.strokePath (pedal == 0 ? driveArt (screen.reduced (14)) : pedal == 1 ? widthArt (screen.reduced (14)) : toneArt (screen.reduced (14)), juce::PathStrokeType (2.2f));
+        if (pedal == 0) text (g, "BOOST", 268, 200, 12, on ("boost") ? palette.text : palette.dim);
+        text (g, names[pedal], cx, 390, 24, palette.text, 0.18f);
+        lamp (g, cx, 422, lit);
     }
 
     /** What comes out for what goes in. */
@@ -110,18 +122,40 @@ private:
     }
 
     GalleryProcessor& proc;
-    ped::RightClickable<rui::Button> rendered;
-    juce::AudioProcessorValueTreeState::ButtonAttachment attachment { proc.apvts, "toneOn", rendered };
 };
 
 class PedalsPage : public Page
 {
 public:
-    PedalsPage (GalleryProcessor& p, rui::Kit& k) : board (p, k) { addAndMakeVisible (board); }
-    void advance (const Live& live) override { board.advance (live); }
+    PedalsPage (GalleryProcessor& p, rui::Kit& k) : proc (p), kit (k), board (p)
+    {
+        addAndMakeVisible (board);
+        int x = (1080 - pedalStyles().size() * 100) / 2;
+        for (const auto& name : pedalStyles())
+        {
+            auto* b = styles.add (new st::PillButton (name));
+            b->setClickingTogglesState (false);
+            b->onClick = [this, name] { proc.uiState.setProperty ("pedalStyle", name, nullptr); use(); };
+            addAndMakeVisible (b);
+            b->setBounds (x + 4, 598, 92, 26);
+            x += 100;
+        }
+        use();
+    }
 
 private:
+    void use()
+    {
+        const auto wanted = proc.uiState["pedalStyle"].toString();
+        const auto name = pedalStyles().contains (wanted) ? wanted : pedalStyles()[0];
+        for (auto* b : styles) b->setToggleState (b->getButtonText() == name, juce::dontSendNotification);
+        board.setSkin (makeSkin (name, kit));
+    }
+
+    GalleryProcessor& proc;
+    rui::Kit& kit;
     PedalBoard board;
+    juce::OwnedArray<st::PillButton> styles;
 };
 }
 
