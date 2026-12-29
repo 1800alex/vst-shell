@@ -1,5 +1,5 @@
 #pragma once
-// What the host tests need from an X11 desktop: pictures of the screen, real mouse clicks. In a file of its own because
+// What the tests need from an X11 desktop: pictures of the screen, real mouse clicks and keys. In a file of its own because
 // X11's headers define words like None, Bool and Success as macros.
 #include <cstdint>
 #include <vector>
@@ -18,4 +18,7 @@ std::vector<uint32_t> grab (Area& area);
 int visibleWindows();
 void moveMouse (int x, int y);
 void mouseButton (bool down);
+/** By the name X11 has for it: that of a letter is its small form in ASCII. */
+void key (unsigned long name, bool down);
+constexpr unsigned long shiftKey = 0xffe1, controlKey = 0xffe3;
 } // namespace x11

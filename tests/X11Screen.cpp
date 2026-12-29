@@ -85,4 +85,11 @@ void mouseButton (bool down)
     XTestFakeButtonEvent (display(), 1, down ? True : False, CurrentTime);
     XSync (display(), False);
 }
+
+void key (unsigned long name, bool down)
+{
+    if (display() == nullptr) return;
+    XTestFakeKeyEvent (display(), XKeysymToKeycode (display(), name), down ? True : False, CurrentTime);
+    XSync (display(), False);
+}
 } // namespace x11
