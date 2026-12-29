@@ -1,6 +1,6 @@
 // ST Shell tests of what every plug-in shares around its sound: saving, undo, factory presets, the header, prompts, typed values
 // and eased values. Console app; exit code = number of failed checks.
-//   StShellTests [--only part,part] [--seconds n] [--shots folder]      parts: header save arrival restore wait older learned told undo prompt typed presets eased multiview
+//   StShellTests [--only part,part] [--seconds n] [--shots folder]      parts: header save arrival restore wait older learned told undo keys prompt typed presets eased multiview
 //   (seconds: how long the restore, the wait and the learned test go on, the first two twice)
 
 #include <st_shell/st_shell.h>
@@ -12,6 +12,10 @@
 #include <chrono>
 #include <cstdio>
 #include <thread>
+
+#if JUCE_LINUX
+ #include "X11Screen.h"
+#endif
 
 namespace
 {
@@ -512,10 +516,10 @@ void testArrival()
         explicit Keys (Rich& r) : EditorBase (r, 900, 500) { relayout(); }
         void layout (juce::Rectangle<int>) override {}
     };
-    for (const juce::String way : { "undo in the header", "redo in the header", "a click on a step", "Cmd-Z", "Cmd-Shift-Z", "Cmd-Y" })
+    for (const juce::String way : { "undo in the header", "redo in the header", "a click on a step", "Cmd-Z", "Cmd-Shift-Z", "Cmd-Y", "Cmd-z", "Cmd-y" })     // (small: as Linux names the keys)
         for (const bool waits : { true, false })
         {
-            const bool forth = way.contains ("redo") || way.endsWith ("Shift-Z") || way.endsWith ("Y"), key = way.startsWith ("Cmd");
+            const bool forth = way.contains ("redo") || way.endsWith ("Shift-Z") || way.endsWithIgnoreCase ("y"), key = way.startsWith ("Cmd");
             Rich p;
             p.undoManager.beginNewTransaction();
             p.set ("gain", -12.0f);
@@ -535,7 +539,7 @@ void testArrival()
             }
             if (waits) give (p, loud);
             bool done = false;
-            if (key) done = editor->keyPressed (juce::KeyPress (way.endsWith ("Y") ? 'Y' : 'Z', juce::ModifierKeys (juce::ModifierKeys::commandModifier | (way.contains ("Shift") ? juce::ModifierKeys::shiftModifier : 0)), 0));
+            if (key) done = editor->keyPressed (juce::KeyPress ((int) way.getLastCharacter(), juce::ModifierKeys (juce::ModifierKeys::commandModifier | (way.contains ("Shift") ? juce::ModifierKeys::shiftModifier : 0)), 0));
             else if (auto* list = header->getUndoHistory())
             {
                 // the last row is where the history starts
@@ -1694,6 +1698,53 @@ void testListClosed()
     check (place == gone, "a list that was closed meanwhile isn't touched any more");
 }
 
+/** Undo and redo from the computer keyboard; on Linux by real keys, whatever the system makes of them. */
+void testKeys()
+{
+    std::printf ("Keys\n");
+    struct Editor : st::EditorBase
+    {
+        explicit Editor (Plugin& p) : EditorBase (p, 900, 500) { relayout(); }
+        void layout (juce::Rectangle<int>) override {}
+    };
+    Plugin p;
+    p.settle();
+    p.undoManager.beginNewTransaction();
+    p.set ("gain", -12.0f);
+    p.apvts.copyState();
+    Editor editor (p);
+    const int command = juce::ModifierKeys::commandModifier;
+    check (! editor.keyPressed ({ 'z', 0, 'z' }) && ! editor.keyPressed ({ 'x', command, 0 }) && near (p.plain ("gain"), -12.0f), "a letter alone, or another one, is not ours");
+    // (F10 and F11 are 'y' and 'z' to Windows, with a bit of JUCE's on top)
+    check (! editor.keyPressed ({ 0x10000 | 'z', command, 0 }) && ! editor.keyPressed ({ 0x10000 | 'y', command, 0 }), "nor a key with a similar code");
+   #if JUCE_LINUX
+    editor.setTopLeftPosition (100, 100);
+    editor.addToDesktop (juce::ComponentPeer::windowHasTitleBar);
+    editor.setVisible (true);
+    editor.toFront (true);
+    editor.grabKeyboardFocus();
+    st::pumpMessages (0.5);
+    check (editor.hasKeyboardFocus (true), "the window has the keyboard");
+    auto press = [] (char letter, bool withShift)
+    {
+        x11::key (x11::controlKey, true);
+        if (withShift) x11::key (x11::shiftKey, true);
+        x11::key ((unsigned long) letter, true);
+        x11::key ((unsigned long) letter, false);
+        if (withShift) x11::key (x11::shiftKey, false);
+        x11::key (x11::controlKey, false);
+        st::pumpMessages (0.2);
+    };
+    const struct { const char* name; char letter; bool withShift; float expected; } presses[] = {
+        { "Ctrl+Z", 'z', false, 0.0f }, { "Ctrl+Shift+Z", 'z', true, -12.0f }, { "Ctrl+Z again", 'z', false, 0.0f }, { "Ctrl+Y", 'y', false, -12.0f } };
+    for (const auto& k : presses)
+    {
+        press (k.letter, k.withShift);
+        check (near (p.plain ("gain"), k.expected), juce::String (k.name) + " as a real key (" + juce::String (p.plain ("gain")) + ")");
+    }
+   #endif
+}
+
 void testUndo()
 {
     std::printf ("Undo\n");
@@ -2622,7 +2673,7 @@ int main (int argc, char** argv)
     }
     {
         juce::ScopedJuceInitialiser_GUI juceInit;
-        const std::pair<const char*, void (*)()> parts[] = { { "header", testHeader }, { "save", testSaving }, { "arrival", testArrival }, { "restore", testRestoring }, { "wait", testWaiting }, { "older", testPreparing }, { "learned", testLearned }, { "told", testTold }, { "undo", testUndo }, { "prompt", testPrompt },
+        const std::pair<const char*, void (*)()> parts[] = { { "header", testHeader }, { "save", testSaving }, { "arrival", testArrival }, { "restore", testRestoring }, { "wait", testWaiting }, { "older", testPreparing }, { "learned", testLearned }, { "told", testTold }, { "undo", testUndo }, { "keys", testKeys }, { "prompt", testPrompt },
                                                             { "typed", testTyped }, { "presets", testPresets }, { "eased", testEased }, { "multiview", testMultiView }, { "blur", testBlur }, { "clock", testClock },
                                                             { "glass", testGlass }, { "imageinpath", testImageInPath }, { "still", testStillPicture }, { "limit", testPictureLimit } };
         for (const auto& [name, test] : parts)

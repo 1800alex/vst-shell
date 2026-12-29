@@ -64,6 +64,8 @@ onto ST Sample from the file manager, and a Wayland desktop (the plug-ins are X1
 - No global may be built from another one that is set up when the plug-in loads, such as the parameter ids: with this
   compiler the ids can come second, and the plug-in crashes on load (ST Vox did). Make it a function.
 - `st::showMenu` is JUCE's menu in the ST look, as on Windows. `st::platform::` has the key names.
+- `KeyPress::getKeyCode()` of a letter is what is typed: the small letter without Shift (Ctrl+Z comes as `'z'`), where macOS and
+  Windows always give the capital. Compare with both, or with `key == juce::KeyPress ('z', ModifierKeys::commandModifier, 0)`.
 - Presets: `~/.config/Stokarski Studios/<Product>`. Settings: `~/.config/Stokarski Studios/settings.settings`.
 - `ST_COPY_AFTER_BUILD` installs to `~/.vst3`.
 - JUCE has no https here without libcurl, so the update check (`state/UpdateCheck.cpp`) runs `curl` or `wget` as a program.

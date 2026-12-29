@@ -75,6 +75,12 @@ target_link_libraries(StShellTests
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")   # real keys
+    find_package(X11 REQUIRED COMPONENTS Xtst)
+    target_sources(StShellTests PRIVATE X11Screen.cpp)
+    target_link_libraries(StShellTests PRIVATE X11::X11 X11::Xtst)
+endif()
+
 add_custom_target(run_st_shell_tests
     COMMAND StShellTests
     DEPENDS StShellTests
