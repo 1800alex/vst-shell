@@ -556,13 +556,16 @@ void EditorBase::paintBackground (juce::Graphics& g, juce::Rectangle<int> area)
 bool EditorBase::keyPressed (const juce::KeyPress& key)
 {
     const auto mods = key.getModifiers();
-    if (mods.isCommandDown() && key.getKeyCode() == 'Z')
+    // The code of a letter's key is its capital on macOS and Windows, on Linux what is typed: the small letter without Shift.
+    // (Compared as it is: made a capital, F11 of Windows would be a Z.)
+    auto is = [&] (int capital) { return mods.isCommandDown() && (key.isKeyCode (capital) || key.isKeyCode (capital + 'a' - 'A')); };
+    if (is ('Z'))
     {
         if (mods.isShiftDown()) processorBase.redoLastStep();
         else processorBase.undoLastStep();
         return true;
     }
-    if (mods.isCommandDown() && key.getKeyCode() == 'Y')
+    if (is ('Y'))
     {
         processorBase.redoLastStep();
         return true;
