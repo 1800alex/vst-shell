@@ -27,6 +27,7 @@ PLUGINS=(
     "st-vox     ST-Vox     ST Vox"
     "st-dn      ST-DN      ST DN"
     "st-ag      ST-AG      ST AG"
+    "st-synth   ST-Synth   ST Synth"
 )
 DATE="${ST_BUNDLE_DATE:-$(date +%Y.%m.%d)}"
 UPLOAD=1
